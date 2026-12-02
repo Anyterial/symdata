@@ -334,16 +334,24 @@ def _extract_field_doc_urls(payload: Any, dataset_keys: List[str] | None = None)
     urls: Dict[str, str] = {}
 
     def collect(mapping: Dict[str, Any]) -> None:
-        for key, value in mapping.items():
-            if isinstance(value, str) and value.startswith("http"):
-                urls[key] = value
-            elif isinstance(value, dict):
-                item_id = value.get("@id")
-                if isinstance(item_id, str) and item_id.startswith("http"):
-                    urls[key] = item_id
-                nested = value.get("@context")
-                if isinstance(nested, dict):
-                    collect(nested)
+        # Breadth first, keeping the first URL per name: a record's own fields
+        # win over equally named fields nested inside other fields (e.g. the
+        # ``symops`` of a normalizer).
+        level = [mapping]
+        while level:
+            deeper = []
+            for current in level:
+                for key, value in current.items():
+                    if isinstance(value, str) and value.startswith("http"):
+                        urls.setdefault(key, value)
+                    elif isinstance(value, dict):
+                        item_id = value.get("@id")
+                        if isinstance(item_id, str) and item_id.startswith("http"):
+                            urls.setdefault(key, item_id)
+                        nested = value.get("@context")
+                        if isinstance(nested, dict):
+                            deeper.append(nested)
+            level = deeper
 
     if dataset_keys is None:
         collect(mappings)
@@ -1899,9 +1907,11 @@ def main() -> None:
     field_doc_urls = _extract_field_doc_urls(symmetry_basics_payload, ["spacegroups"])
     # The transformations dataset carries its own JSON-LD @context with the
     # OPTIMADE property-definition URLs for the normalizer/subgroup sections.
-    field_doc_urls.update(
-        _extract_field_doc_urls(_load_transformations_payload(), ["transformations_per_hm_entry"])
-    )
+    # It does not override the space-group fields of the same name.
+    for field, url in _extract_field_doc_urls(
+        _load_transformations_payload(), ["transformations_per_hm_entry"]
+    ).items():
+        field_doc_urls.setdefault(field, url)
     pointgroup_field_doc_urls = _extract_field_doc_urls(symmetry_basics_payload, ["pointgroups"])
     _log(
         f"Loaded {len(field_doc_urls)} spacegroup and {len(pointgroup_field_doc_urls)} pointgroup "
