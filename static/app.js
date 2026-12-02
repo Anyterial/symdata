@@ -8,6 +8,7 @@ const emptyState = document.getElementById("empty-state");
 const settingsToggleWrapIndex = document.getElementById("settings-toggle-wrap-index");
 
 const INDEX_FIELDS = [
+  "page_key",
   "hall_key",
   "hall_entry",
   "hall",
@@ -67,7 +68,7 @@ const INDEX_FIELDS = [
 ];
 
 const INDEX_DATA_PATH = "data/spacegroup_index.json.gz";
-const SYMMETRY_BASICS_DATA_PATH = "data/symmetry_basics.json.gz";
+const SYMMETRY_BASICS_DATA_PATH = "data/symmetry_basics_hm_entry.json.gz";
 const POINTGROUP_INDEX_DATA_PATH = "data/pointgroup_index.json.gz";
 
 const DATASET_SPACEGROUPS = "spacegroups";
@@ -480,8 +481,10 @@ const resolveBase = () => {
   }
 
   const path = window.location.pathname || "/";
-  if (path.includes("/hall/")) {
-    return path.split("/hall/")[0] + "/";
+  for (const section of ["/hm/", "/hall/"]) {
+    if (path.includes(section)) {
+      return path.split(section)[0] + "/";
+    }
   }
   if (path.includes("/pointgroup/")) {
     return path.split("/pointgroup/")[0] + "/";
@@ -521,8 +524,22 @@ const withNavigationQuery = (targetPath, mode, theme = themeMode) => {
   return `${url.pathname}${url.search}`;
 };
 
+// Page key of an H-M entry: the entry with spaces removed and "/" replaced by ":"
+// (scripts/generate_hall_pages.py, _hm_entry_slug).
+const hmEntryPageKey = (hmEntry) => String(hmEntry || "").trim().replace(/ /g, "").replace(/\//g, ":");
+
+const encodePathSegment = (value) => encodeURIComponent(value).replace(/%3A/gi, ":");
+
+// The page of an H-M entry, keyed by its page key.
+const buildPageUrl = (baseUrl, pageKey, mode = settingsMode) => {
+  const rawPath = `${baseUrl}hm/${encodePathSegment(pageKey)}/`;
+  return withNavigationQuery(rawPath, mode);
+};
+
+// The Hall URL of a setting: a redirect to its H-M entry page, or for a Hall
+// setting with two H-M labels a page that lists both.
 const buildHallUrl = (baseUrl, hallKey, mode = settingsMode) => {
-  const rawPath = `${baseUrl}hall/${encodeURIComponent(hallKey)}/`;
+  const rawPath = `${baseUrl}hall/${encodePathSegment(hallKey)}/`;
   return withNavigationQuery(rawPath, mode);
 };
 
@@ -758,7 +775,7 @@ const TABLE_CONFIGS = {
       { key: "point_group", label: "Point Group", muted: true, render: (row) => escapeHtml(formatValue(row.point_group)) },
       { key: "n_c", label: "n:c", muted: true, render: (row) => escapeHtml([row.n_c, ...getArrayValues(row.n_c_aliases)].filter(Boolean).join(", ")) }
     ],
-    rowUrl: (baseUrl, row) => buildHallUrl(baseUrl, row.hall_key)
+    rowUrl: (baseUrl, row) => buildPageUrl(baseUrl, row.page_key)
   },
   [DATASET_POINTGROUPS]: {
     ariaLabel: "Pointgroup table",
@@ -1087,7 +1104,7 @@ const updateStaticHallLinks = () => {
       return;
     }
 
-    if (!parsed.pathname.includes("/hall/")) {
+    if (!parsed.pathname.includes("/hm/") && !parsed.pathname.includes("/hall/")) {
       return;
     }
 
@@ -1232,32 +1249,18 @@ const updateBackButtonHref = () => {
   backButton.setAttribute("href", buildRootUrl(resolveBase(), settingsMode, activeDataset));
 };
 
-const getCurrentDetailHallKey = () => {
-  const hallSelect = document.querySelector('select.detail-select[data-selected][aria-label="Select Hall symbol"]');
-  if (!hallSelect) {
-    return null;
-  }
-
-  const selectedFromData = hallSelect.dataset.selected;
-  if (selectedFromData) {
-    return selectedFromData;
-  }
-
-  const selectedOption = hallSelect.options[hallSelect.selectedIndex];
-  if (selectedOption && selectedOption.dataset.matchValue) {
-    return selectedOption.dataset.matchValue;
-  }
-
-  return null;
+const getCurrentDetailPageKey = () => {
+  const detailView = document.getElementById("detail-view");
+  return (detailView && detailView.dataset.pageKey) || null;
 };
 
 const maybeRedirectToItaReferenceSetting = () => {
-  const currentHallKey = getCurrentDetailHallKey();
-  if (!currentHallKey) {
+  const currentPageKey = getCurrentDetailPageKey();
+  if (!currentPageKey) {
     return false;
   }
 
-  const current = allRows.find((row) => row.hall_key === currentHallKey);
+  const current = allRows.find((row) => row.page_key === currentPageKey);
   if (!current || current.is_reference_setting) {
     return false;
   }
@@ -1268,11 +1271,11 @@ const maybeRedirectToItaReferenceSetting = () => {
 
   const siblings = allRows.filter((row) => row.ita_number === current.ita_number);
   const standard = chooseStandardSetting(siblings);
-  if (!standard || standard.hall_key === currentHallKey) {
+  if (!standard || standard.page_key === currentPageKey) {
     return false;
   }
 
-  window.location.assign(buildHallUrl(resolveBase(), standard.hall_key, SETTINGS_ITA));
+  window.location.assign(buildPageUrl(resolveBase(), standard.page_key, SETTINGS_ITA));
   return true;
 };
 
@@ -1411,32 +1414,21 @@ const chooseStandardSetting = (entries) => {
 };
 
 const buildIndexRows = (data) => {
-  if (data && typeof data === "object" && data.data && Array.isArray(data.data.spacegroups)) {
+  if (data && typeof data === "object" && data.data && Array.isArray(data.data.spacegroups_per_hm_entry)) {
     const rows = [];
-    const index = data.indicies && data.indicies.index_hall_entry_to_spacegroups;
-    if (index && typeof index === "object") {
-      Object.entries(index)
-        .sort((a, b) => (Number(a[1]) || 0) - (Number(b[1]) || 0))
-        .forEach(([hallKey, pos]) => {
-          const entry = data.data.spacegroups[pos];
-          if (entry && typeof entry === "object") {
-            rows.push(normalizeRow({ ...entry, hall_key: hallKey }));
-          }
-        });
-    } else {
-      data.data.spacegroups.forEach((entry, idx) => {
-        if (entry && typeof entry === "object") {
-          rows.push(normalizeRow({ ...entry, hall_key: entry.hall_entry || entry.hall || String(idx) }));
-        }
-      });
-    }
+    data.data.spacegroups_per_hm_entry.forEach((entry) => {
+      if (entry && typeof entry === "object") {
+        rows.push(normalizeRow({ ...entry, page_key: hmEntryPageKey(entry.hm_entry), hall_key: entry.hall_entry }));
+      }
+    });
     return rows.sort((a, b) => {
       const itaA = a.ita_number ?? 0;
       const itaB = b.ita_number ?? 0;
       if (itaA !== itaB) {
         return itaA - itaB;
       }
-      return String(a.hall_key).localeCompare(String(b.hall_key), undefined, { numeric: true });
+      const byHall = String(a.hall_key).localeCompare(String(b.hall_key), undefined, { numeric: true });
+      return byHall || String(a.page_key).localeCompare(String(b.page_key), undefined, { numeric: true });
     });
   }
 
@@ -1523,10 +1515,18 @@ const buildLists = (rows) => {
   const hallOptionBaseLabel = (row, fallback = "") =>
     normalizeDropdownSymbolLabel(String(firstNonEmpty(row.hall_unicode, fallback) || ""));
 
+  // A Hall setting with two H-M labels has two rows; it is listed once in the
+  // Hall menu, and its two rows are told apart by n:c in the H-M menu.
+  const rowsPerHall = new Map();
+  rows.forEach((row) => rowsPerHall.set(row.hall_key, (rowsPerHall.get(row.hall_key) || 0) + 1));
+  const seenHalls = new Set();
+
   rows.forEach((row) => {
     const hallKey = String(row.hall_key || "");
+    const pageKey = String(row.page_key || "");
     const hallLabel = hallOptionBaseLabel(row, hallKey);
-    if (hallKey) {
+    if (hallKey && !seenHalls.has(hallKey)) {
+      seenHalls.add(hallKey);
       hallOptions.push({
         matchValue: hallKey,
         hallKey,
@@ -1547,8 +1547,9 @@ const buildLists = (rows) => {
         const hmDisplay = hmOptionBaseLabel(row, key);
         hmOptions.push({
           matchValue: key,
+          pageKey,
           hallKey,
-          label: hmDisplay,
+          label: (rowsPerHall.get(row.hall_key) || 0) > 1 && row.n_c ? `${hmDisplay} (${row.n_c})` : hmDisplay,
           itaNumber: row.ita_number
         });
       }
@@ -1579,7 +1580,7 @@ const buildLists = (rows) => {
   hmGroups.forEach((entries, hm) => {
     const selected = chooseStandardSetting(entries);
     if (selected) {
-      hmToHall[hm] = selected.hall_key;
+      hmToHall[hm] = selected.page_key;
       hmDisplay[hm] = hmOptionBaseLabel(selected, hm);
       hmSortRows[hm] = selected;
     }
@@ -1589,7 +1590,7 @@ const buildLists = (rows) => {
   itaGroups.forEach((entries, ita) => {
     const selected = chooseStandardSetting(entries);
     if (selected) {
-      itaToHall[String(ita)] = selected.hall_key;
+      itaToHall[String(ita)] = selected.page_key;
     }
   });
 
@@ -1598,7 +1599,7 @@ const buildLists = (rows) => {
   ncGroups.forEach((entries, nc) => {
     const selected = chooseStandardSetting(entries);
     if (selected) {
-      ncToHall[nc] = selected.hall_key;
+      ncToHall[nc] = selected.page_key;
       ncValues.push(nc);
     }
   });
@@ -1623,7 +1624,7 @@ const buildLists = (rows) => {
     if (byLabel !== 0) {
       return byLabel;
     }
-    return String(a.hallKey).localeCompare(String(b.hallKey), undefined, { numeric: true });
+    return String(a.pageKey).localeCompare(String(b.pageKey), undefined, { numeric: true });
   });
 
   return {
@@ -1674,25 +1675,25 @@ const populateDetailSelects = (lists) => {
     });
   });
 
-  hmSelects.forEach((select, idx) => {
+  hmSelects.forEach((select) => {
     const selected = select.dataset.selected;
-    const selectedHall = (hallSelects[idx] && hallSelects[idx].dataset && hallSelects[idx].dataset.selected) || "";
+    const selectedPage = getCurrentDetailPageKey() || "";
     populateSelect(select, lists.hmOptions || [], selected, (hmOption) => {
       const option = document.createElement("option");
-      option.value = hmOption.hallKey ? buildHallUrl(baseUrl, hmOption.hallKey) : "";
+      option.value = hmOption.pageKey ? buildPageUrl(baseUrl, hmOption.pageKey) : "";
       const itaSuffix =
         hmOption.itaNumber !== null && hmOption.itaNumber !== undefined ? `  -  (#${hmOption.itaNumber})` : "";
       option.textContent = `${hmOption.label}${itaSuffix}`;
       option.dataset.matchValue = hmOption.matchValue;
-      option.dataset.hallKey = hmOption.hallKey || "";
+      option.dataset.pageKey = hmOption.pageKey || "";
       return option;
     });
 
-    // Prefer a stable hall-key match over symbol-text matching.
-    if (selectedHall) {
-      const byHall = Array.from(select.options).find((opt) => String(opt.dataset.hallKey || "") === String(selectedHall));
-      if (byHall) {
-        byHall.selected = true;
+    // Prefer a stable page-key match over symbol-text matching.
+    if (selectedPage) {
+      const byPage = Array.from(select.options).find((opt) => String(opt.dataset.pageKey || "") === String(selectedPage));
+      if (byPage) {
+        byPage.selected = true;
       }
     }
   });
@@ -1702,9 +1703,9 @@ const populateDetailSelects = (lists) => {
     const selected = isAllMode ? select.dataset.selectedNc || select.dataset.selected : select.dataset.selectedIta || select.dataset.selected;
     if (isAllMode) {
       populateSelect(select, lists.ncValues || [], selected, (nc) => {
-        const hall = lists.ncToHall[String(nc)];
+        const page = lists.ncToHall[String(nc)];
         const option = document.createElement("option");
-        option.value = hall ? buildHallUrl(baseUrl, hall) : "";
+        option.value = page ? buildPageUrl(baseUrl, page) : "";
         option.textContent = String(nc);
         option.dataset.matchValue = String(nc);
         return option;
@@ -1713,9 +1714,9 @@ const populateDetailSelects = (lists) => {
     }
 
     populateSelect(select, lists.itaValues, selected, (ita) => {
-      const hall = lists.itaToHall[String(ita)];
+      const page = lists.itaToHall[String(ita)];
       const option = document.createElement("option");
-      option.value = hall ? buildHallUrl(baseUrl, hall) : "";
+      option.value = page ? buildPageUrl(baseUrl, page) : "";
       option.textContent = `#${ita}`;
       option.dataset.matchValue = String(ita);
       return option;
@@ -1790,7 +1791,7 @@ const initIndex = async () => {
   allRows = await loadSpacegroupRows(baseUrl);
   pointgroupRows = await loadPointgroupRows(baseUrl);
 
-  const current = allRows.find((row) => row.hall_key === getCurrentDetailHallKey());
+  const current = allRows.find((row) => row.page_key === getCurrentDetailPageKey());
   if (current && !current.is_reference_setting && settingsMode === SETTINGS_ITA) {
     if (requestedMode === SETTINGS_ITA && maybeRedirectToItaReferenceSetting()) {
       return;

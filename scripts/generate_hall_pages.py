@@ -10,14 +10,16 @@ from typing import Any, Dict, List
 
 HUGO_ROOT = Path(__file__).resolve().parents[1]
 DATA_ROOT = HUGO_ROOT / "static" / "data"
-SYMMETRY_BASICS_PATH = DATA_ROOT / "symmetry_basics.json"
+SYMMETRY_BASICS_PATH = DATA_ROOT / "symmetry_basics_hm_entry.json"
 TRANSFORMATIONS_HM_ENTRY_PATH = DATA_ROOT / "transformations_hm_entry.json"
 CONTENT_ROOT = HUGO_ROOT / "content"
 HALL_ROOT = CONTENT_ROOT / "hall"
+HM_ROOT = CONTENT_ROOT / "hm"
 POINTGROUP_ROOT = CONTENT_ROOT / "pointgroup"
 HUGO_DATA_ROOT = HUGO_ROOT / "data"
 
 INDEX_FIELDS = [
+    "page_key",
     "hall_key",
     "hall_entry",
     "hall",
@@ -164,6 +166,16 @@ def _unwrap_data_list(payload: Any, key: str) -> List[Dict[str, Any]]:
     if isinstance(payload.get(key), list):
         return [item for item in payload[key] if isinstance(item, dict)]
     return []
+
+
+def _transformation_rows_by_page() -> Dict[str, Dict[str, Any]]:
+    """The transformations_hm_entry rows keyed by page key (the URL slug of their H-M entry)."""
+    rows: Dict[str, Dict[str, Any]] = {}
+    for row in _unwrap_data_list(_load_transformations_payload(), "transformations_per_hm_entry"):
+        page_key = _hm_entry_slug(row.get("hm_entry"))
+        if page_key:
+            rows[page_key] = row
+    return rows
 
 
 def _matrix_vector_from_affine(raw: Dict[str, Any]) -> tuple[Any, Any]:
@@ -594,7 +606,7 @@ def attach_hall_aliases(data: Dict[str, Dict[str, Any]]) -> None:
         seen: set[str] = set()
 
         for alias_key in alias_keys:
-            if alias_key == hall_key or alias_key in seen:
+            if alias_key == entry.get("hall_key") or alias_key in seen:
                 continue
             seen.add(alias_key)
 
@@ -629,33 +641,24 @@ def attach_hall_aliases(data: Dict[str, Dict[str, Any]]) -> None:
 
 
 def load_data() -> Dict[str, Dict[str, Any]]:
+    """Space-group records keyed by page key (the URL slug of the H-M entry), in dataset order."""
     _log(f"Loading symmetry basics from {_resolve_input_path(SYMMETRY_BASICS_PATH)}")
     payload = _load_json(SYMMETRY_BASICS_PATH)
 
-    raw_data = _pick_dataset(payload, "spacegroups")
+    raw_data = _pick_dataset(payload, "spacegroups_per_hm_entry")
+    if not isinstance(raw_data, list):
+        raise TypeError("Expected a spacegroups_per_hm_entry list in the symmetry basics dataset")
 
     normalized: Dict[str, Dict[str, Any]] = {}
-    if isinstance(raw_data, list):
-        index = payload.get("indicies", {}).get("index_hall_entry_to_spacegroups") if isinstance(payload.get("indicies"), dict) else None
-        if isinstance(index, dict):
-            ordered = sorted(index.items(), key=lambda item: item[1] if isinstance(item[1], int) else 10**9)
-            for raw_hall_key, pos in ordered:
-                if not isinstance(pos, int) or pos < 0 or pos >= len(raw_data):
-                    continue
-                hall_key = str(raw_hall_key)
-                normalized[hall_key] = _normalize_entry(hall_key, raw_data[pos])
-        else:
-            for raw_entry in raw_data:
-                if not isinstance(raw_entry, dict):
-                    continue
-                hall_key = str(_first_non_empty(raw_entry.get("hall_entry"), raw_entry.get("hall"), len(normalized)))
-                normalized[hall_key] = _normalize_entry(hall_key, raw_entry)
-    elif isinstance(raw_data, dict):
-        for raw_hall_key, raw_entry in raw_data.items():
-            hall_key = str(raw_hall_key)
-            normalized[hall_key] = _normalize_entry(hall_key, raw_entry)
-    else:
-        raise TypeError("Expected symmetry basics spacegroups payload to be a list or object")
+    for raw_entry in raw_data:
+        if not isinstance(raw_entry, dict):
+            continue
+        page_key = _hm_entry_slug(raw_entry.get("hm_entry"))
+        if not page_key or page_key in normalized:
+            raise ValueError(f"H-M entry {raw_entry.get('hm_entry')!r} gives a missing or repeated page key")
+        entry = _normalize_entry(str(raw_entry.get("hall_entry")), raw_entry)
+        entry["page_key"] = page_key
+        normalized[page_key] = entry
     attach_hall_aliases(normalized)
     return normalized
 
@@ -822,18 +825,19 @@ def build_pointgroup_nav_rows(pointgroup_data: Dict[str, Dict[str, Any]]) -> Lis
     return rows
 
 
-def load_barnighausen_data() -> Dict[str, Dict[str, Dict[str, Any]]]:
-    transformations = _load_transformations_payload()
-    rows = _unwrap_data_list(transformations, "transformations_per_hm_entry")
+def load_barnighausen_data(primary_page_by_hall: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
+    """Bärnighausen transforms keyed by source page and target page.
+
+    A transform names its target by Hall entry, and its child Wyckoff letters
+    are those of the Hall entry's primary H-M label, so the target page is the
+    page of that label.
+    """
     result: Dict[str, Dict[str, Any]] = {}
-    for row in rows:
-        source = str(row.get("hall_entry") or "").strip()
-        if not source:
-            continue
+    for source, row in _transformation_rows_by_page().items():
         for group in row.get("baernighausen") or []:
             if not isinstance(group, dict):
                 continue
-            target = str(group.get("target_hall_entry") or "").strip()
+            target = primary_page_by_hall.get(str(group.get("target_hall_entry") or "").strip())
             if not target:
                 continue
             transforms = []
@@ -848,86 +852,70 @@ def load_barnighausen_data() -> Dict[str, Dict[str, Dict[str, Any]]]:
 
 
 def load_euclidian_normalizer_data() -> Dict[str, Dict[str, Any]]:
-    transformations = _load_transformations_payload()
     result: Dict[str, Dict[str, Any]] = {}
-    for row in _unwrap_data_list(transformations, "transformations_per_hm_entry"):
-        hall_key = str(row.get("hall_entry") or "").strip()
+    for page_key, row in _transformation_rows_by_page().items():
         payload = row.get("euclidean_normalizer")
-        if hall_key and isinstance(payload, dict) and hall_key not in result:
+        if isinstance(payload, dict):
             normalized = _normalize_normalizer_payload(payload)
             normalized["centering_translations"] = _first_non_empty(row.get("centering_translations"))
             normalized["centering_translations_xyz"] = _first_non_empty(
                 row.get("centering_translations_xyz"),
                 _centering_translations_xyz(row),
             )
-            result[hall_key] = normalized
+            result[page_key] = normalized
     if not result:
         _log("Euclidean normalizer data not found; discrete Euclidean normalizer section will be empty")
     return result
 
 
 def load_continuous_euclidian_normalizer_data() -> Dict[str, Dict[str, Any]]:
-    transformations = _load_transformations_payload()
     result: Dict[str, Dict[str, Any]] = {}
-    for row in _unwrap_data_list(transformations, "transformations_per_hm_entry"):
-        hall_key = str(row.get("hall_entry") or "").strip()
+    for page_key, row in _transformation_rows_by_page().items():
         payload = row.get("continuous_normalizer")
-        if hall_key and isinstance(payload, dict) and hall_key not in result:
-            result[hall_key] = payload
+        if isinstance(payload, dict):
+            result[page_key] = payload
     if not result:
         _log("Continuous normalizer data not found; continuous normalizer note box will be empty")
     return result
 
 
 def load_affine_normalizer_data() -> Dict[str, Dict[str, Any]]:
-    transformations = _load_transformations_payload()
     result: Dict[str, Dict[str, Any]] = {}
-    for row in _unwrap_data_list(transformations, "transformations_per_hm_entry"):
-        hall_key = str(row.get("hall_entry") or "").strip()
+    for page_key, row in _transformation_rows_by_page().items():
         payload = row.get("affine_normalizer")
-        if hall_key and isinstance(payload, dict) and hall_key not in result:
-            result[hall_key] = _normalize_normalizer_payload(payload)
+        if isinstance(payload, dict):
+            result[page_key] = _normalize_normalizer_payload(payload)
     if not result:
         _log("Affine normalizer data not found; discrete affine normalizer section will be empty")
     return result
 
 
 def load_cell_commensurator_data() -> Dict[str, Dict[str, Any]]:
-    transformations = _load_transformations_payload()
     result: Dict[str, Dict[str, Any]] = {}
-    for row in _unwrap_data_list(transformations, "transformations_per_hm_entry"):
-        hall_key = str(row.get("hall_entry") or "").strip()
+    for page_key, row in _transformation_rows_by_page().items():
         payload = row.get("isomorphic_subgroups")
-        if hall_key and isinstance(payload, dict) and hall_key not in result:
-            result[hall_key] = {"items": [_normalize_affine_record(item) for item in payload.get("items") or [] if isinstance(item, dict)]}
+        if isinstance(payload, dict):
+            result[page_key] = {"items": [_normalize_affine_record(item) for item in payload.get("items") or [] if isinstance(item, dict)]}
     if not result:
         _log("Isomorphic subgroup data not found; Isomorphic Subgroups section will be empty")
     return result
 
 
-def load_std_setting_transform_data(data: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """Hall-entry keyed exact transforms to the IT-standard Hall setting.
+def load_std_setting_transform_data() -> Dict[str, Dict[str, Any]]:
+    """Page-keyed exact transforms to the IT-standard Hall setting.
 
     Reads ``hall_to_it_std_transform`` whose embedded affine map follows the
     convention ``x_setting = matrix * x_std + vector`` (standard -> setting).
-    A Hall setting with two H-M labels (three space group 68 settings) has one
-    row per label, each with the transform that belongs to that label; the
-    page uses the row of the setting's own ``hm_entry`` from ``data``.
+    Every H-M entry has its own row, so the two labels of a space group 68
+    Hall setting each have the transform that belongs to that label.
     """
-    transformations = _load_transformations_payload()
     result: Dict[str, Dict[str, Any]] = {}
-    for row in _unwrap_data_list(transformations, "transformations_per_hm_entry"):
-        hall_key = str(row.get("hall_entry") or "").strip()
+    for page_key, row in _transformation_rows_by_page().items():
         payload = row.get("hall_to_it_std_transform")
-        if not hall_key or not isinstance(payload, dict):
-            continue
-        primary_label = (data.get(hall_key) or {}).get("hm_entry")
-        if hall_key in result and row.get("hm_entry") != primary_label:
-            continue
-        affine = payload.get("affine_transformation")
+        affine = payload.get("affine_transformation") if isinstance(payload, dict) else None
         if not isinstance(affine, dict):
             continue
-        result[hall_key] = {
+        result[page_key] = {
             "matrix": affine.get("matrix"),
             "vector": affine.get("vector"),
             "to_hall_entry": _first_non_empty(payload.get("to_hall_entry"), payload.get("to_hall")),
@@ -950,18 +938,22 @@ def build_setting_transforms(
     ``x_target = P * x_source + p`` transform.
     """
     result: Dict[str, List[Dict[str, Any]]] = {}
-    for hall_key, siblings in related_settings.items():
-        source_std = std_transform_data.get(hall_key)
+    for page_key, siblings in related_settings.items():
+        source_std = std_transform_data.get(page_key)
         items: List[Dict[str, Any]] = []
         for sibling in siblings:
-            target_key = sibling.get("hall_key")
-            if not target_key or target_key == hall_key:
+            target_key = sibling.get("page_key")
+            if not target_key or target_key == page_key:
                 continue
             transform = _compose_setting_transform(source_std, std_transform_data.get(target_key))
             if transform is None:
                 continue
             item = {
-                "hall_key": target_key,
+                "page_key": target_key,
+                "hall_key": sibling.get("hall_key"),
+                "hm_entry": sibling.get("hm_entry"),
+                "n_c": sibling.get("n_c"),
+                "label_override": sibling.get("label_override"),
                 "hall_entry": sibling.get("hall_entry"),
                 "hall": sibling.get("hall"),
                 "hall_latex": sibling.get("hall_latex"),
@@ -978,7 +970,7 @@ def build_setting_transforms(
             item.update(transform)
             items.append(item)
         if items:
-            result[hall_key] = items
+            result[page_key] = items
     if not result:
         _log("No sibling setting transforms could be composed; Setting Transformations section will be empty")
     return result
@@ -995,19 +987,17 @@ def choose_standard_setting(entries: List[Dict[str, Any]]) -> Dict[str, Any] | N
 
 def build_index_rows(data: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     rows = []
-    for hall_key, entry in data.items():
-        row = {"hall_key": hall_key}
-        for field in INDEX_FIELDS:
-            if field == "hall_key":
-                continue
-            row[field] = entry.get(field)
+    for page_key, entry in data.items():
+        row = {field: entry.get(field) for field in INDEX_FIELDS}
+        row["page_key"] = page_key
         rows.append(row)
 
     return sorted(
         rows,
         key=lambda item: (
             item.get("ita_number") if item.get("ita_number") is not None else 0,
-            item.get("hall_key", ""),
+            item.get("hall_key") or "",
+            item.get("page_key"),
         ),
     )
 
@@ -1021,6 +1011,9 @@ def build_related_settings(
         if ita is None:
             continue
         by_ita.setdefault(int(ita), []).append(row)
+    labels_per_hall: Dict[str, int] = {}
+    for row in index_rows:
+        labels_per_hall[row.get("hall_key")] = labels_per_hall.get(row.get("hall_key"), 0) + 1
 
     related: Dict[str, List[Dict[str, Any]]] = {}
     for ita, rows in by_ita.items():
@@ -1029,13 +1022,20 @@ def build_related_settings(
             key=lambda item: (
                 0 if item.get("is_reference_setting") else 1,
                 str(item.get("qualifier") or ""),
-                item["hall_key"],
+                item.get("hall_key") or "",
+                item["page_key"],
             ),
         )
         for row in group:
-            related[row["hall_key"]] = [
+            related[row["page_key"]] = [
                 {
-                    "hall_key": item["hall_key"],
+                    "page_key": item["page_key"],
+                    "hall_key": item.get("hall_key"),
+                    "hm_entry": item.get("hm_entry"),
+                    "n_c": item.get("n_c"),
+                    # The two labels of a Hall setting share its cctbx setting
+                    # annotation; they are told apart by their setting code.
+                    "label_override": item.get("it_coordinate_system_code") if labels_per_hall.get(item.get("hall_key"), 0) > 1 else None,
                     "hall_entry": item.get("hall_entry"),
                     "hall": item.get("hall"),
                     "hall_latex": item.get("hall_latex"),
@@ -1071,7 +1071,9 @@ def _mapping_with_target_metadata(
 ) -> Dict[str, Any]:
     target = data.get(target_hall_key, {})
     return {
-        "hall_key": target_hall_key,
+        "page_key": target_hall_key,
+        "hall_key": target.get("hall_key"),
+        "hm_entry": target.get("hm_entry"),
         "hall_entry": target.get("hall_entry"),
         "hall_latex": target.get("hall_latex"),
         "hall_html": target.get("hall_html"),
@@ -1576,6 +1578,25 @@ def _build_cell_commensurator_items(raw_items: Any, source_entry: Dict[str, Any]
     return items
 
 
+def _primary_to_label_letters(data: Dict[str, Dict[str, Any]], primary_page: str, page_key: str) -> Dict[str, str] | None:
+    """Map the Wyckoff letters of a Hall setting's primary label to those of ``page_key``'s label, or None if equal."""
+    if page_key == primary_page:
+        return None
+    primary_hm_entry = data[primary_page].get("hm_entry")
+    for other in data[page_key].get("setting_alias_wyckoff_letters") or []:
+        if other.get("hm_entry") == primary_hm_entry:
+            return {pair["alias_letter"]: pair["letter"] for pair in other.get("letters") or []}
+    raise ValueError(f"{page_key}: no Wyckoff letters under its primary label {primary_hm_entry!r}")
+
+
+def _relabel_split_children(mapping: Dict[str, Any], letters: Dict[str, str]) -> Dict[str, Any]:
+    splitting = [
+        {**group, "splits": [{**split, "letter": letters[split["letter"]]} for split in group.get("splits") or []]}
+        for group in mapping.get("wyckoff_splitting") or []
+    ]
+    return {**mapping, "wyckoff_splitting": splitting}
+
+
 def build_group_mappings(
     data: Dict[str, Dict[str, Any]],
     barnighausen: Dict[str, Dict[str, Any]],
@@ -1583,126 +1604,103 @@ def build_group_mappings(
     Dict[str, List[Dict[str, Any]]],
     Dict[str, List[Dict[str, Any]]],
 ]:
+    """Maximal subgroups and minimal supergroups of every page.
+
+    ``barnighausen`` is keyed by source page and the target's primary-label
+    page. Every label page of the target Hall setting lists the relation among
+    its minimal supergroups, the child letters relabelled to its own label.
+    """
     outgoing: Dict[str, List[tuple[str, Dict[str, Any]]]] = {}
     incoming: Dict[str, List[tuple[str, Dict[str, Any]]]] = {}
-    wyckoff_mult_by_hall = {hall_key: _build_wyckoff_multiplicity_map(entry) for hall_key, entry in data.items()}
-    wyckoff_orbit_mod_by_hall = {hall_key: _build_wyckoff_orbit_mod_map(entry) for hall_key, entry in data.items()}
+    wyckoff_mult_by_page = {page_key: _build_wyckoff_multiplicity_map(entry) for page_key, entry in data.items()}
+    wyckoff_orbit_mod_by_page = {page_key: _build_wyckoff_orbit_mod_map(entry) for page_key, entry in data.items()}
+    pages_by_hall: Dict[str, List[str]] = {}
+    for page_key, entry in data.items():
+        pages_by_hall.setdefault(str(entry.get("hall_key")), []).append(page_key)
 
-    for g_hall, targets in barnighausen.items():
+    def edge(g_page: str, h_page: str, mapping: Dict[str, Any], index: int) -> Dict[str, Any]:
+        return {
+            "index": index,
+            "subgroup_type": mapping.get("subgroup_type"),
+            "k_subtype": mapping.get("k_subtype"),
+            "conjugacy_class": mapping.get("conjugacy_class"),
+            "n_conjugacy_classes": mapping.get("n_conjugacy_classes"),
+            "n_conjugate_subgroups": mapping.get("n_conjugate_subgroups"),
+            "transformation_matrix": mapping.get("transformation_matrix"),
+            "origin_shift": mapping.get("origin_shift"),
+            "wyckoff_rows": _build_wyckoff_rows(
+                mapping,
+                wyckoff_mult_by_page.get(g_page, {}),
+                wyckoff_mult_by_page.get(h_page, {}),
+                wyckoff_orbit_mod_by_page.get(h_page, {}),
+                data.get(h_page, {}).get("centering_translations_xyz"),
+                _build_wyckoff_first_orbit_map(data.get(g_page)),
+            ),
+            "h_centering_translations_xyz": data.get(h_page, {}).get("centering_translations_xyz"),
+        }
+
+    for g_page, targets in barnighausen.items():
         if not isinstance(targets, dict):
             continue
-        for h_hall, raw_mapping in targets.items():
-            candidates = raw_mapping if isinstance(raw_mapping, list) else [raw_mapping]
+        for h_primary, raw_mapping in targets.items():
+            candidates = [mapping for mapping in (raw_mapping if isinstance(raw_mapping, list) else [raw_mapping]) if isinstance(mapping, dict)]
             # Conjugacy classes are numbered per relation (G, H, index).
             classes_per_index: Dict[Any, set] = {}
             for mapping in candidates:
-                if isinstance(mapping, dict) and mapping.get("conjugacy_class") is not None:
+                if mapping.get("conjugacy_class") is not None:
                     classes_per_index.setdefault(mapping.get("index"), set()).add(mapping["conjugacy_class"])
             for mapping in candidates:
-                if not isinstance(mapping, dict):
-                    continue
                 index = mapping.get("index")
                 if not isinstance(index, int):
                     try:
                         index = int(index)
                     except (TypeError, ValueError):
                         continue
-                normalized = {
-                    "index": index,
-                    "subgroup_type": mapping.get("subgroup_type"),
-                    "k_subtype": mapping.get("k_subtype"),
-                    "conjugacy_class": mapping.get("conjugacy_class"),
-                    "n_conjugacy_classes": len(classes_per_index.get(mapping.get("index"), ())) or None,
-                    "n_conjugate_subgroups": mapping.get("n_conjugate_subgroups"),
-                    "transformation_matrix": mapping.get("transformation_matrix"),
-                    "origin_shift": mapping.get("origin_shift"),
-                    "wyckoff_rows": _build_wyckoff_rows(
-                        mapping,
-                        wyckoff_mult_by_hall.get(g_hall, {}),
-                        wyckoff_mult_by_hall.get(h_hall, {}),
-                        wyckoff_orbit_mod_by_hall.get(h_hall, {}),
-                        data.get(h_hall, {}).get("centering_translations_xyz"),
-                        _build_wyckoff_first_orbit_map(data.get(g_hall)),
-                    ),
-                    "h_centering_translations_xyz": data.get(h_hall, {}).get("centering_translations_xyz"),
-                }
-                outgoing.setdefault(g_hall, []).append((h_hall, normalized))
-                incoming.setdefault(h_hall, []).append((g_hall, normalized))
+                mapping = {**mapping, "n_conjugacy_classes": len(classes_per_index.get(mapping.get("index"), ())) or None}
+                outgoing.setdefault(g_page, []).append((h_primary, edge(g_page, h_primary, mapping, index)))
+                for h_page in pages_by_hall.get(str(data.get(h_primary, {}).get("hall_key")), [h_primary]):
+                    letters = _primary_to_label_letters(data, h_primary, h_page)
+                    labelled = mapping if letters is None else _relabel_split_children(mapping, letters)
+                    incoming.setdefault(h_page, []).append((g_page, edge(g_page, h_page, labelled, index)))
 
     def dedupe_edges(edges: List[tuple[str, Dict[str, Any]]]) -> List[tuple[str, Dict[str, Any]]]:
-        # HM aliases can repeat an edge. Distinct indices, embeddings, and
-        # splitting branches must all survive the Hall-key projection.
+        # Distinct indices, embeddings, and splitting branches must all survive.
         seen = set()
         result = []
-        for other_hall, mapping in edges:
-            key = (other_hall, json.dumps(mapping, sort_keys=True))
+        for other_page, mapping in edges:
+            key = (other_page, json.dumps(mapping, sort_keys=True))
             if key not in seen:
                 seen.add(key)
-                result.append((other_hall, mapping))
+                result.append((other_page, mapping))
         return result
 
-    def same_ita(hall_key: str, other_hall_key: str) -> bool:
-        hall_ita = data.get(hall_key, {}).get("ita_number")
-        other_ita = data.get(other_hall_key, {}).get("ita_number")
-        if hall_ita is None or other_ita is None:
+    def same_ita(page_key: str, other_page_key: str) -> bool:
+        page_ita = data.get(page_key, {}).get("ita_number")
+        other_ita = data.get(other_page_key, {}).get("ita_number")
+        if page_ita is None or other_ita is None:
             return False
-        return int(hall_ita) == int(other_ita)
+        return int(page_ita) == int(other_ita)
 
-    maximal_subgroup_mappings: Dict[str, List[Dict[str, Any]]] = {}
-    minimal_supergroup_mappings: Dict[str, List[Dict[str, Any]]] = {}
-
-    # Same-ITA edges (relations to sibling Hall settings of the same space-group
-    # type) are intentionally not surfaced: index-1 edges are pure setting
-    # transforms and index>1 edges duplicate the dedicated isomorphic_subgroups
-    # dataset field already shown in the Isomorphic Subgroups section. They are
-    # only excluded here so they do not leak into maximal/minimal subgroups.
-    for hall_key in data:
-        out_edges = dedupe_edges(
-            [
-                (target_hall, mapping)
-                for target_hall, mapping in outgoing.get(hall_key, [])
-                if not same_ita(hall_key, target_hall)
-            ]
-        )
-        if out_edges:
-            selected = [
-                _mapping_with_target_metadata(target_hall, mapping, data)
-                for target_hall, mapping in out_edges
-            ]
-            selected.sort(
-                key=lambda item: (
-                    item.get("ita_number") if isinstance(item.get("ita_number"), int) else 10**9,
-                    item.get("index") if isinstance(item.get("index"), int) else 10**9,
-                    item["hall_key"],
-                )
+    def selected(page_key: str, edges: List[tuple[str, Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        # Same-ITA edges (relations to sibling settings of the same space-group
+        # type) are not surfaced: index-1 edges are pure setting transforms and
+        # index>1 edges duplicate the isomorphic_subgroups data shown in the
+        # Isomorphic Subgroups section.
+        items = [
+            _mapping_with_target_metadata(other_page, mapping, data)
+            for other_page, mapping in dedupe_edges([(other, mapping) for other, mapping in edges if not same_ita(page_key, other)])
+        ]
+        items.sort(
+            key=lambda item: (
+                item.get("ita_number") if isinstance(item.get("ita_number"), int) else 10**9,
+                item.get("index") if isinstance(item.get("index"), int) else 10**9,
+                item["page_key"],
             )
-            maximal_subgroup_mappings[hall_key] = selected
-        else:
-            maximal_subgroup_mappings[hall_key] = []
-
-        in_edges = dedupe_edges(
-            [
-                (source_hall, mapping)
-                for source_hall, mapping in incoming.get(hall_key, [])
-                if not same_ita(hall_key, source_hall)
-            ]
         )
-        if in_edges:
-            selected = [
-                _mapping_with_target_metadata(source_hall, mapping, data)
-                for source_hall, mapping in in_edges
-            ]
-            selected.sort(
-                key=lambda item: (
-                    item.get("ita_number") if isinstance(item.get("ita_number"), int) else 10**9,
-                    item.get("index") if isinstance(item.get("index"), int) else 10**9,
-                    item["hall_key"],
-                )
-            )
-            minimal_supergroup_mappings[hall_key] = selected
-        else:
-            minimal_supergroup_mappings[hall_key] = []
+        return items
 
+    maximal_subgroup_mappings = {page_key: selected(page_key, outgoing.get(page_key, [])) for page_key in data}
+    minimal_supergroup_mappings = {page_key: selected(page_key, incoming.get(page_key, [])) for page_key in data}
     return (
         maximal_subgroup_mappings,
         minimal_supergroup_mappings,
@@ -1815,61 +1813,67 @@ def _hm_entry_slug(value: Any) -> str:
     return str(value or "").strip().replace(" ", "").replace("/", ":")
 
 
-def build_alias_map(symmetry_basics_payload: Any) -> Dict[str, List[str]]:
-    """Map each Hall page to its stable redirect aliases.
+def _page_file_name(page_key: str) -> str:
+    """Content file name of a page: the page key with ':' replaced, which is not portable in file names."""
+    return page_key.replace(":", "~") + ".md"
 
-    Aliases are built from the authoritative ``symmetry_basics`` indices so the
-    sets are exactly right (230 IT numbers, 530 n:c codes, 530 H-M entries),
-    each redirecting to the Hall page of the setting it identifies:
 
-    - ``/itn/<it_number>/``           standard (ITA reference) setting per IT number
-    - ``/nc/<setting_it_nc>/``        the specific conventional setting (':' kept verbatim)
-    - ``/hm/<hm_entry slug>/``        the specific conventional setting, by H-M entry
+def build_alias_map(data: Dict[str, Dict[str, Any]], symmetry_basics_payload: Any) -> Dict[str, List[str]]:
+    """Map each H-M entry page to its stable redirect aliases.
+
+    - ``/hall/<hall entry>/``    the page of a Hall setting with one H-M label (the
+                                 three space group 68 settings with two labels have
+                                 a page of their own instead)
+    - ``/itn/<it_number>/``      standard (ITA reference) setting per IT number
+    - ``/nc/<setting_it_nc>/``   the specific conventional setting (':' kept verbatim)
     """
     indices = symmetry_basics_payload.get("indicies") if isinstance(symmetry_basics_payload, dict) else None
-    if not isinstance(indices, dict):
-        _log("No 'indicies' in symmetry basics; no /itn//nc//hm/ aliases will be generated")
-        return {}
+    records = _pick_dataset(symmetry_basics_payload, "spacegroups_per_hm_entry")
+    if not isinstance(indices, dict) or not isinstance(records, list):
+        _log("No 'indicies' in symmetry basics; no /itn//nc/ aliases will be generated")
+        indices, records = {}, []
+    page_at = [_hm_entry_slug(record.get("hm_entry")) if isinstance(record, dict) else None for record in records]
 
-    hall_index = indices.get("index_hall_entry_to_spacegroups")
-    if not isinstance(hall_index, dict):
-        _log("No index_hall_entry_to_spacegroups; cannot build aliases")
-        return {}
-    pos_to_hall: Dict[int, str] = {pos: hall for hall, pos in hall_index.items() if isinstance(pos, int)}
-
-    aliases_by_hall: Dict[str, List[str]] = {}
+    aliases_by_page: Dict[str, List[str]] = {}
     claimed: Dict[str, str] = {}
 
-    def _add(alias: str, pos: Any) -> None:
-        if not isinstance(pos, int):
-            return
-        hall = pos_to_hall.get(pos)
-        if hall is None:
+    def _add(alias: str, page_key: Any) -> None:
+        if page_key not in data:
             return
         prior = claimed.get(alias)
-        if prior is not None and prior != hall:
-            _log(f"Alias collision: {alias} claimed by both {prior} and {hall}")
-            return
-        claimed[alias] = hall
-        aliases_by_hall.setdefault(hall, []).append(alias)
+        if prior is not None and prior != page_key:
+            raise ValueError(f"Alias collision: {alias} claimed by both {prior} and {page_key}")
+        claimed[alias] = page_key
+        aliases_by_page.setdefault(page_key, []).append(alias)
 
-    for it_number, pos in (indices.get("index_it_number_to_std_spacegroups") or {}).items():
-        _add(f"/itn/{it_number}/", pos)
-    for nc_code, pos in (indices.get("index_setting_it_nc_to_spacegroups") or {}).items():
-        _add(f"/nc/{nc_code}/", pos)
-    for hm_entry, pos in (indices.get("index_hm_entry_to_spacegroups") or {}).items():
-        _add(f"/hm/{_hm_entry_slug(hm_entry)}/", pos)
+    pages_by_hall: Dict[str, List[str]] = {}
+    for page_key, entry in data.items():
+        pages_by_hall.setdefault(str(entry.get("hall_key")), []).append(page_key)
+    for hall_key, pages in pages_by_hall.items():
+        if len(pages) == 1:
+            _add(f"/hall/{hall_key}/", pages[0])
+    for it_number, pos in (indices.get("index_it_number_to_std_spacegroups_per_hm_entry") or {}).items():
+        _add(f"/itn/{it_number}/", page_at[pos] if isinstance(pos, int) and 0 <= pos < len(page_at) else None)
+    for nc_code, pos in (indices.get("index_setting_it_nc_to_spacegroups_per_hm_entry") or {}).items():
+        _add(f"/nc/{nc_code}/", page_at[pos] if isinstance(pos, int) and 0 <= pos < len(page_at) else None)
 
-    for hall in aliases_by_hall:
-        aliases_by_hall[hall] = sorted(set(aliases_by_hall[hall]))
-    _log(f"Built {len(claimed)} link aliases (itn/nc/hm) across {len(aliases_by_hall)} Hall pages")
-    return aliases_by_hall
+    for page_key in aliases_by_page:
+        aliases_by_page[page_key] = sorted(set(aliases_by_page[page_key]))
+    _log(f"Built {len(claimed)} link aliases (hall/itn/nc) across {len(aliases_by_page)} H-M entry pages")
+    return aliases_by_page
 
 
-def write_hall_pages(
+def _clear_generated_pages(root: Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    for path in root.glob("*.md"):
+        if path.name != "_index.md":
+            path.unlink()
+
+
+def write_hm_pages(
     data: Dict[str, Dict[str, Any]],
     field_doc_urls: Dict[str, str],
-    aliases_by_hall: Dict[str, List[str]],
+    aliases_by_page: Dict[str, List[str]],
     euclidian_normalizer_data: Dict[str, Dict[str, Any]],
     affine_normalizer_data: Dict[str, Dict[str, Any]],
     continuous_euclidian_normalizer_data: Dict[str, Dict[str, Any]],
@@ -1880,69 +1884,120 @@ def write_hall_pages(
     minimal_supergroup_mappings: Dict[str, List[Dict[str, Any]]],
     setting_transforms: Dict[str, List[Dict[str, Any]]],
 ) -> None:
-    HALL_ROOT.mkdir(parents=True, exist_ok=True)
+    _clear_generated_pages(HM_ROOT)
     total = len(data)
-    _log(f"Writing {total} Hall detail pages to {HALL_ROOT}")
+    _log(f"Writing {total} H-M entry detail pages to {HM_ROOT}")
+    page_by_hm_entry = {entry.get("hm_entry"): page_key for page_key, entry in data.items()}
 
-    for idx, (hall_key, entry) in enumerate(data.items(), start=1):
+    for idx, (page_key, entry) in enumerate(data.items(), start=1):
         payload: Dict[str, Any] = {
-            "title": f"Spacegroup {hall_key}",
-            "hall_key": hall_key,
-            "slug": hall_key,
-            "url": f"/hall/{hall_key}/",
+            "title": f"Spacegroup {entry.get('hm_entry')}",
+            "slug": page_key,
+            "url": f"/hm/{page_key}/",
         }
         payload.update(entry)
-        # Stable redirect links (Hugo aliases): /itn/<n>/ (standard setting per
-        # IT number), /nc/<n:c>/ and /hm/<H-M entry>/ (the specific conventional
-        # setting). Built from the symmetry-basics indices in build_alias_map.
-        page_aliases = aliases_by_hall.get(hall_key)
+        # Stable redirect links (Hugo aliases): /hall/<Hall entry>/ (a Hall
+        # setting with one H-M label), /itn/<n>/ (standard setting per IT
+        # number) and /nc/<n:c>/. Built from the dataset indices in build_alias_map.
+        page_aliases = aliases_by_page.get(page_key)
         if page_aliases:
             payload["aliases"] = page_aliases
+        payload["other_labels"] = [
+            {**other, "page_key": page_by_hm_entry.get(other.get("hm_entry"))}
+            for other in entry.get("setting_alias_wyckoff_letters") or []
+        ]
         payload["field_doc_urls"] = field_doc_urls
         payload["wyckoff_items"] = _build_wyckoff_items(entry)
-        payload["related_settings"] = related_settings.get(hall_key, [])
-        payload["maximal_subgroup_mappings"] = maximal_subgroup_mappings.get(hall_key, [])
-        payload["minimal_supergroup_mappings"] = minimal_supergroup_mappings.get(hall_key, [])
-        payload["setting_transforms"] = setting_transforms.get(hall_key, [])
-        raw_euclidian = euclidian_normalizer_data.get(hall_key) or {}
-        if isinstance(raw_euclidian, dict):
-            payload["euclidian_normalizer"] = raw_euclidian.get("euclidian_normalizer", raw_euclidian)
-        else:
-            payload["euclidian_normalizer"] = None
-
-        raw_affine = affine_normalizer_data.get(hall_key) or {}
-        if isinstance(raw_affine, dict):
-            payload["affine_normalizer"] = raw_affine.get("affine_normalizer", raw_affine)
-        else:
-            payload["affine_normalizer"] = None
-
-        raw_continuous = continuous_euclidian_normalizer_data.get(hall_key) or {}
-        if isinstance(raw_continuous, dict):
-            payload["continuous_euclidian_normalizer"] = raw_continuous.get("continuous_euclidian_normalizer", raw_continuous)
-        else:
-            payload["continuous_euclidian_normalizer"] = None
+        payload["related_settings"] = related_settings.get(page_key, [])
+        payload["maximal_subgroup_mappings"] = maximal_subgroup_mappings.get(page_key, [])
+        payload["minimal_supergroup_mappings"] = minimal_supergroup_mappings.get(page_key, [])
+        payload["setting_transforms"] = setting_transforms.get(page_key, [])
+        payload["euclidian_normalizer"] = euclidian_normalizer_data.get(page_key)
+        payload["affine_normalizer"] = affine_normalizer_data.get(page_key)
+        payload["continuous_euclidian_normalizer"] = continuous_euclidian_normalizer_data.get(page_key)
 
         point_group_symbol = str(payload.get("point_group") or "").strip()
         payload["point_group_slug"] = pointgroup_slug_lookup.get(point_group_symbol)
-        raw_commensurator = cell_commensurator_data.get(hall_key) or {}
-        commensurator_items = (
-            _first_non_empty(raw_commensurator.get("items"), raw_commensurator.get("affine_commensurator"))
-            if isinstance(raw_commensurator, dict)
-            else None
-        )
-        payload["cell_commensurator"] = _build_cell_commensurator_items(commensurator_items, entry)
+        raw_commensurator = cell_commensurator_data.get(page_key) or {}
+        payload["cell_commensurator"] = _build_cell_commensurator_items(raw_commensurator.get("items"), entry)
 
         json_text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
-        content = f"{json_text}\n"
-        (HALL_ROOT / f"{hall_key}.md").write_text(content, encoding="utf-8")
+        (HM_ROOT / _page_file_name(page_key)).write_text(f"{json_text}\n", encoding="utf-8")
         if idx % 100 == 0 or idx == total:
             _log(f"  wrote {idx}/{total} pages")
+
+
+def write_ambiguous_hall_pages(
+    data: Dict[str, Dict[str, Any]],
+    std_transform_data: Dict[str, Dict[str, Any]],
+    field_doc_urls: Dict[str, str],
+) -> None:
+    """One page per Hall setting with more than one H-M label, listing its labels.
+
+    The operations of such a Hall setting do not determine its label, and the
+    label fixes the transform to the standard setting and the Wyckoff letters,
+    so the page shows what the Hall symbol determines and links to each label.
+    """
+    _clear_generated_pages(HALL_ROOT)
+    pages_by_hall: Dict[str, List[str]] = {}
+    for page_key, entry in data.items():
+        pages_by_hall.setdefault(str(entry.get("hall_key")), []).append(page_key)
+    ambiguous = {hall: pages for hall, pages in pages_by_hall.items() if len(pages) > 1}
+    _log(f"Writing {len(ambiguous)} pages for Hall settings with several H-M labels to {HALL_ROOT}")
+    for hall_key, pages in ambiguous.items():
+        primary = data[pages[0]]
+        labels = []
+        for page_key in pages:
+            entry = data[page_key]
+            transform = std_transform_data.get(page_key) or {}
+            changed = [
+                {"letter": pair["letter"], "other_letter": pair["alias_letter"], "other_hm_entry": other.get("hm_entry")}
+                for other in entry.get("setting_alias_wyckoff_letters") or []
+                for pair in other.get("letters") or []
+                if pair["letter"] != pair["alias_letter"]
+            ]
+            labels.append(
+                {
+                    "page_key": page_key,
+                    "hm_entry": entry.get("hm_entry"),
+                    "hm_entry_html": entry.get("hm_entry_html"),
+                    "n_c": entry.get("n_c"),
+                    "setting_plaintext": entry.get("setting_plaintext"),
+                    "transform_convention": transform.get("transform_convention"),
+                    "transformation_matrix_text": "; ".join(_format_vector_text(row) for row in transform.get("matrix") or []),
+                    "origin_shift_text": _format_vector_text(transform.get("vector") or []),
+                    "changed_letters": sorted(changed, key=lambda pair: pair["letter"]),
+                    "wyckoff_letters": [item.get("letter") for item in entry.get("wyckoff") or []],
+                }
+            )
+        payload = {
+            "title": f"Hall setting {primary.get('hall')}",
+            "slug": hall_key,
+            "url": f"/hall/{hall_key}/",
+            "hall_key": hall_key,
+            "hall": primary.get("hall"),
+            "hall_html": primary.get("hall_html"),
+            "hall_latex": primary.get("hall_latex"),
+            "ita_number": primary.get("ita_number"),
+            "hm_short": primary.get("hm_short"),
+            "hm_short_html": primary.get("hm_short_html"),
+            "hm_full": primary.get("hm_full"),
+            "point_group": primary.get("point_group"),
+            "crystal_system": primary.get("crystal_system"),
+            "symop_count": primary.get("symop_count"),
+            "symops_mod_centering": primary.get("symops_mod_centering"),
+            "centering_translations_xyz": primary.get("centering_translations_xyz"),
+            "labels": labels,
+            "field_doc_urls": field_doc_urls,
+        }
+        json_text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
+        (HALL_ROOT / f"{hall_key}.md").write_text(f"{json_text}\n", encoding="utf-8")
 
 
 def main() -> None:
     _log("Starting generation")
     symmetry_basics_payload = _load_json(SYMMETRY_BASICS_PATH)
-    field_doc_urls = _extract_field_doc_urls(symmetry_basics_payload, ["spacegroups"])
+    field_doc_urls = _extract_field_doc_urls(symmetry_basics_payload, ["spacegroups_per_hm_entry"])
     # The transformations dataset carries its own JSON-LD @context with the
     # OPTIMADE property-definition URLs for the normalizer/subgroup sections.
     # It does not override the space-group fields of the same name.
@@ -1956,21 +2011,29 @@ def main() -> None:
         "field documentation URLs from dataset @context headers"
     )
     data = load_data()
-    _log(f"Loaded {len(data)} Hall entries")
+    _log(f"Loaded {len(data)} H-M entries")
+    records = _pick_dataset(symmetry_basics_payload, "spacegroups_per_hm_entry")
+    hall_index = (symmetry_basics_payload.get("indicies") or {}).get("index_hall_entry_to_spacegroups_per_hm_entry") or {}
+    primary_page_by_hall = {hall: _hm_entry_slug(records[pos].get("hm_entry")) for hall, pos in hall_index.items()}
     pointgroup_data = load_pointgroup_data()
     _log(f"Loaded pointgroup basics for {len(pointgroup_data)} pointgroups")
     pointgroup_slug_lookup = attach_pointgroup_slugs(pointgroup_data)
     _log(f"Prepared pointgroup slug lookup ({len(pointgroup_slug_lookup)} symbols)")
-    barnighausen = load_barnighausen_data()
-    _log(f"Loaded Baernighausen mappings for {len(barnighausen)} source Hall entries")
+    barnighausen = load_barnighausen_data(primary_page_by_hall)
+    _log(f"Loaded Baernighausen mappings for {len(barnighausen)} source H-M entries")
     euclidian_normalizer_data = load_euclidian_normalizer_data()
-    _log(f"Loaded Euclidean normalizer entries for {len(euclidian_normalizer_data)} Hall entries")
+    _log(f"Loaded Euclidean normalizer entries for {len(euclidian_normalizer_data)} H-M entries")
     affine_normalizer_data = load_affine_normalizer_data()
-    _log(f"Loaded affine normalizer entries for {len(affine_normalizer_data)} Hall entries")
+    _log(f"Loaded affine normalizer entries for {len(affine_normalizer_data)} H-M entries")
     continuous_euclidian_normalizer_data = load_continuous_euclidian_normalizer_data()
-    _log(f"Loaded continuous normalizer entries for {len(continuous_euclidian_normalizer_data)} Hall entries")
+    _log(f"Loaded continuous normalizer entries for {len(continuous_euclidian_normalizer_data)} H-M entries")
     cell_commensurator_data = load_cell_commensurator_data()
-    _log(f"Loaded isomorphic subgroup entries for {len(cell_commensurator_data)} Hall entries")
+    _log(f"Loaded isomorphic subgroup entries for {len(cell_commensurator_data)} H-M entries")
+    std_setting_transform_data = load_std_setting_transform_data()
+    _log(f"Loaded IT-standard setting transforms for {len(std_setting_transform_data)} H-M entries")
+    for page_key, std_transform in std_setting_transform_data.items():
+        if page_key in data:
+            data[page_key]["transform_convention"] = std_transform.get("transform_convention")
     index_rows = build_index_rows(data)
     _log(f"Built index rows ({len(index_rows)})")
     pointgroup_index_rows = build_pointgroup_index_rows(pointgroup_data)
@@ -1979,12 +2042,7 @@ def main() -> None:
     _log(f"Built pointgroup nav rows ({len(pointgroup_nav)})")
     related_settings = build_related_settings(index_rows)
     _log(f"Built related settings map ({len(related_settings)} keys)")
-    aliases_by_hall = build_alias_map(symmetry_basics_payload)
-    std_setting_transform_data = load_std_setting_transform_data(data)
-    _log(f"Loaded IT-standard setting transforms for {len(std_setting_transform_data)} Hall entries")
-    for hall_key, std_transform in std_setting_transform_data.items():
-        if hall_key in data:
-            data[hall_key]["transform_convention"] = std_transform.get("transform_convention")
+    aliases_by_page = build_alias_map(data, symmetry_basics_payload)
     setting_transforms = build_setting_transforms(related_settings, std_setting_transform_data)
     _log(f"Built sibling-setting transform map ({len(setting_transforms)} keys)")
     (
@@ -1999,10 +2057,10 @@ def main() -> None:
     write_pointgroup_index_content()
     write_pointgroup_index_data(pointgroup_index_rows)
     write_pointgroup_pages(pointgroup_data, pointgroup_nav, pointgroup_field_doc_urls)
-    write_hall_pages(
+    write_hm_pages(
         data,
         field_doc_urls,
-        aliases_by_hall,
+        aliases_by_page,
         euclidian_normalizer_data,
         affine_normalizer_data,
         continuous_euclidian_normalizer_data,
@@ -2013,6 +2071,7 @@ def main() -> None:
         minimal_supergroup_mappings,
         setting_transforms,
     )
+    write_ambiguous_hall_pages(data, std_setting_transform_data, field_doc_urls)
     _log("Generation complete")
 
 

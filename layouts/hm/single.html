@@ -1,0 +1,1582 @@
+{{ define "main" }}
+  {{ $docMap := default (dict) .Params.field_doc_urls }}
+  {{ $docSymops := default "https://schemas.httk.org/defs/v0.1/properties/spacegroups/symops" (index $docMap "symops") }}
+  {{ $docSymopsModCentering := default "https://schemas.httk.org/defs/v0.1/properties/spacegroups/symops_mod_centering" (index $docMap "symops_mod_centering") }}
+  <section id="detail-view" class="view is-active" aria-label="Spacegroup detail view" data-page-key="{{ .Params.page_key }}" data-hall-key="{{ .Params.hall_key }}">
+    <div class="detail-header panel">
+      <div class="detail-meta">
+        <div class="detail-meta-item">
+          <p class="kicker">HM</p>
+          <select
+            class="detail-select"
+            aria-label="Select HM symbol"
+            data-selected="{{ default .Params.hm_short_unicode .Params.hm_short }}"
+            onchange="if (this.value) window.location = this.value;"
+          ></select>
+        </div>
+        <div class="detail-meta-item">
+          <p class="kicker" data-detail-secondary-kicker>IT#</p>
+          <select
+            class="detail-select"
+            aria-label="Select ITA number"
+            data-secondary-select
+            data-selected="{{ .Params.ita_number }}"
+            data-selected-ita="{{ .Params.ita_number }}"
+            data-selected-nc="{{ .Params.n_c }}"
+            onchange="if (this.value) window.location = this.value;"
+          ></select>
+        </div>
+        <div class="detail-meta-item">
+          <p class="kicker">Hall</p>
+          <select
+            class="detail-select"
+            aria-label="Select Hall symbol"
+            data-selected="{{ .Params.hall_key }}"
+            onchange="if (this.value) window.location = this.value;"
+          ></select>
+        </div>
+        <div class="detail-meta-item settings-meta-item">
+          <p class="kicker">Show settings</p>
+          <button class="settings-toggle" type="button" data-settings-toggle aria-label="Toggle settings mode">
+            <span class="settings-label settings-label-ita" aria-hidden="true">STD</span>
+            <span class="settings-toggle-track" aria-hidden="true"><span class="settings-toggle-thumb"></span></span>
+            <span class="settings-label settings-label-all" aria-hidden="true">ALL</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="detail-grid">
+      <article class="detail-card panel section-wide" data-hide-when-settings="ita">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Alternative settings"
+            "id" "alternative-settings"
+            "toggle_key" "alt_settings"
+            "info_general" "The same space-group type can be written in different settings, which are equivalent descriptions that use different axis choices or origin placements."
+            "info_context" "Buttons in this explorer jump between available settings for the current group. ITA marks the ITA reference setting, while non-ITA buttons use suffix labels parsed from the HM form."
+          )
+        }}
+        <div data-section-body="alt_settings">
+          {{ $related := .Params.related_settings }}
+          {{ if $related }}
+            <div class="related-links">
+              {{ range $related }}
+                {{ $classes := slice "related-link" }}
+                {{ if .is_reference_setting }}{{ $classes = $classes | append "is-standard" }}{{ end }}
+                {{ if eq $.Params.page_key .page_key }}{{ $classes = $classes | append "is-active" }}{{ end }}
+                {{ $label := "—" }}
+                {{ if .is_reference_setting }}
+                  {{ $label = "ITA" }}
+                {{ else if .label_override }}
+                  {{ $label = .label_override }}
+                {{ else if .setting }}
+                  {{ $label = .setting }}
+                {{ else if .qualifier }}
+                  {{ $label = .qualifier }}
+                {{ else }}
+                  {{ $hm := string (default (default "" .hm_universal) .universal_hm) }}
+                  {{ $suffix := findRE "\\([^)]*\\)\\s*$" $hm 1 }}
+                  {{ if gt (len $suffix) 0 }}
+                    {{ $label = index $suffix 0 }}
+                  {{ end }}
+                {{ end }}
+                <a class="{{ delimit $classes " " }}" href="{{ printf "hm/%s/?settings=all" .page_key | relURL }}">
+                  <span class="math-content">{{ $label }}</span>
+                </a>
+              {{ end }}
+            </div>
+          {{ else }}
+            <p class="note">No related Hall settings available.</p>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        <div class="detail-card-head">
+          <button class="section-toggle-btn" type="button" data-section-toggle="identity" aria-expanded="true" aria-label="Collapse section">&#9662;</button>
+          <h3 id="identity" class="section-title">
+            <span>Identity</span>
+            {{ partial "info_dot.html" (dict
+              "general" "Identity fields summarize how a space group is named and classified across crystallographic notation systems."
+              "context" "This section focuses on symbols used on this page and links the point-group field directly to the matching pointgroup detail page when available."
+            ) }}
+            <a class="section-anchor-link" href="#identity" aria-label="Copy link to Identity" title="Copy link to this section">
+              <img class="section-anchor-icon" src="{{ "icons/Hicon_Pack_1/link.svg" | relURL }}" alt="" aria-hidden="true" />
+            </a>
+          </h3>
+          <div class="identity-head-flags">
+            {{ $flags := slice "is_centric" "is_chiral" "is_enantiomorphic" "is_reference_setting" }}
+            {{ $flagInfo := dict
+              "is_centric" "Inversion symmetry is present."
+              "is_chiral" "Sohncke: all operations preserve orientation (65 space-group types)."
+              "is_enantiomorphic" "Identifies the 22 space-group types in 11 handed pairs."
+              "is_reference_setting" "Identifies the cctbx reference setting used here for STD."
+            }}
+            {{ range $flags }}
+              {{ $value := index $.Params . }}
+              <span class="flag-pill {{ if $value }}true{{ else }}false{{ end }}">
+                {{ replace . "_" " " }}: {{ if $value }}yes{{ else }}no{{ end }}
+                {{ partial "info_dot.html" (dict "general" (index $flagInfo .)) }}
+              </span>
+            {{ end }}
+          </div>
+        </div>
+        <div data-section-body="identity">
+          {{ $docHall := default "https://schemas.optimade.org/defs/v1.2/properties/optimade/structures/space_group_symbol_hall" (index $docMap "hall") }}
+          {{ $docHMShort := default "https://schemas.optimade.org/defs/v1.2/properties/optimade/structures/space_group_symbol_hermann_mauguin" (index $docMap "hm_short") }}
+          {{ $docHMExtended := default "https://schemas.optimade.org/defs/v1.2/properties/optimade/structures/space_group_symbol_hermann_mauguin_extended" (index $docMap "hm_extended") }}
+          {{ $docHMFull := index $docMap "hm_full" }}
+          {{ $docHMEntry := index $docMap "hm_entry" }}
+          {{ $docPointGroup := index $docMap "point_group" }}
+          {{ $docLaueClass := index $docMap "laue_class" }}
+          {{ $docSchoenflies := index $docMap "schoenflies" }}
+          {{ $docCrystalSystem := index $docMap "crystal_system" }}
+          <div class="identity-grid">
+            <div class="metric" data-symbol-ascii="{{ .Params.hm_short }}" data-symbol-aliases="{{ .Params.hm_short_aliases | jsonify }}">
+              <label>
+                {{ partial "field_label.html" (dict "text" "HM Symbol Short" "url" $docHMShort) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "A short Hermann-Mauguin symbol is a compact way to express the main symmetry content of a group."
+                    "context" "If alternate short forms exist, they are shown in parentheses."
+                  )
+                }}
+              </label>
+              {{ $shortHMHtml := default .Params.hm_short_html .Params.short_hm_symbol_html }}
+              {{ $shortHM := default .Params.hm_short_latex .Params.short_hm_symbol_latex }}
+              {{ $shortHMAliasesHtml := .Params.hm_short_aliases_html }}
+              {{ $shortHMAliasesLatex := .Params.hm_short_aliases_latex }}
+              {{ if not $shortHMAliasesLatex }}{{ $shortHMAliasesLatex = .Params.short_hm_symbol_aliases_latex }}{{ end }}
+              {{ $shortHMAliases := $shortHMAliasesHtml }}
+              {{ $shortHMAliasesAreHtml := true }}
+              {{ if not $shortHMAliases }}
+                {{ $shortHMAliases = $shortHMAliasesLatex }}
+                {{ $shortHMAliasesAreHtml = false }}
+              {{ end }}
+              {{ $shortHMAliasesAreLatex := not $shortHMAliasesAreHtml }}
+              {{ if not $shortHMAliases }}
+                {{ $shortHMAliases = .Params.hm_short_aliases }}
+                {{ $shortHMAliasesAreLatex = false }}
+              {{ end }}
+              {{ if not $shortHMAliases }}
+                {{ $shortHMAliases = .Params.short_hm_symbol_aliases }}
+                {{ $shortHMAliasesAreLatex = false }}
+              {{ end }}
+              <strong>
+                {{ if $shortHMHtml }}
+                  <span>{{ $shortHMHtml | safeHTML }}</span>
+                {{ else if $shortHM }}
+                  <span class="math-content">\({{ $shortHM }}\)</span>
+                {{ else }}
+                  <span>{{ partial "value.html" (default .Params.hm_short .Params.short_hm_symbol) }}</span>
+                {{ end }}
+              </strong>
+              {{ if $shortHMAliases }}
+                <div class="metric-aliases-block">
+                  {{ if $shortHMAliasesAreHtml }}
+                    {{ if reflect.IsSlice $shortHMAliases }}
+                      {{ range $idx, $alias := $shortHMAliases }}
+                        {{ if gt $idx 0 }}, {{ end }}<span>{{ $alias | safeHTML }}</span>
+                      {{ end }}
+                    {{ else }}
+                      <span>{{ $shortHMAliases | safeHTML }}</span>
+                    {{ end }}
+                  {{ else if $shortHMAliasesAreLatex }}
+                    {{ if reflect.IsSlice $shortHMAliases }}
+                      {{ range $idx, $alias := $shortHMAliases }}
+                        {{ if gt $idx 0 }}, {{ end }}<span class="math-content">\({{ $alias }}\)</span>
+                      {{ end }}
+                    {{ else }}
+                      <span class="math-content">\({{ $shortHMAliases }}\)</span>
+                    {{ end }}
+                  {{ else }}
+                    {{ partial "value.html" $shortHMAliases }}
+                  {{ end }}
+                </div>
+              {{ end }}
+            </div>
+            <div class="metric">
+              <label>
+                {{ partial "field_label.html" (dict "text" "IT setting n:c" "url" (index $docMap "setting_it_nc")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "The n:c label combines the International Tables space-group number n with a coordinate-system code c."
+                    "context" "This is the compact setting identifier used by the generated data tables and selectors."
+                  )
+                }}
+              </label>
+              {{ $nCAliases := .Params.n_c_aliases }}
+              {{ if not $nCAliases }}{{ $nCAliases = .Params.n_c_alias }}{{ end }}
+              <strong>
+                {{ partial "value.html" .Params.n_c }}
+              </strong>
+              {{ if $nCAliases }}
+                <div class="metric-aliases-block">{{ partial "value.html" $nCAliases }}</div>
+              {{ end }}
+            </div>
+            <div class="metric" data-symbol-ascii="{{ .Params.hm_entry }}" data-symbol-aliases="{{ .Params.hm_entry_aliases | jsonify }}">
+              <label>
+                {{ partial "field_label.html" (dict "text" "H-M Entry" "url" $docHMEntry) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "The H-M entry is the full Hermann-Mauguin entry label used by International Tables Volume B table A1.4.2.7 to distinguish conventional settings."
+                    "context" "Unlike Hall entries, H-M entries distinguish the three duplicated conventional setting pairs in space group 68."
+                  )
+                }}
+              </label>
+              {{ $hmEntryHtml := .Params.hm_entry_html }}
+              {{ $hmEntryLatex := .Params.hm_entry_latex }}
+              <strong>
+                {{ if $hmEntryHtml }}
+                  <span>{{ $hmEntryHtml | safeHTML }}</span>
+                {{ else if $hmEntryLatex }}
+                  <span class="math-content">\({{ $hmEntryLatex }}\)</span>
+                {{ else }}
+                  <span>{{ partial "value.html" .Params.hm_entry }}</span>
+                {{ end }}
+              </strong>
+              {{ if .Params.hm_entry_aliases }}
+                <div class="metric-aliases-block">{{ partial "value.html" .Params.hm_entry_aliases }}</div>
+              {{ end }}
+            </div>
+            <div class="metric" data-symbol-ascii="{{ .Params.hm_full }}">
+              <label>
+                {{ partial "field_label.html" (dict "text" "HM Symbol Full" "url" $docHMFull) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "A full Hermann-Mauguin symbol gives a more expanded notation of the symmetry content than the short form."
+                  )
+                }}
+              </label>
+              {{ $fullHMHtml := .Params.hm_full_html }}
+              {{ $fullHM := .Params.hm_full_latex }}
+              <strong>
+                {{ if $fullHMHtml }}
+                  <span>{{ $fullHMHtml | safeHTML }}</span>
+                {{ else if $fullHM }}
+                  <span class="math-content">\({{ $fullHM }}\)</span>
+                {{ else }}
+                  <span>{{ partial "value.html" .Params.hm_full }}</span>
+                {{ end }}
+              </strong>
+            </div>
+            <div class="metric metric-span-two">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Setting" "url" (index $docMap "setting_plaintext")) }}
+                <span aria-hidden="true"> - </span>
+                {{ partial "field_label.html" (dict "text" "annotation" "url" (index $docMap "setting")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "A human-readable description of the axis/origin conventions for this Hall setting (setting plaintext), followed after a dash by the cctbx setting annotation (an origin-choice code, axis code, or basis-change qualifier)."
+                    "context" "Shown as (Standard) when the data carries no plaintext description; the annotation suffix is omitted when the setting field is empty."
+                  )
+                }}
+              </label>
+              {{ $settingText := default .Params.settings_plaintext .Params.setting_plaintext }}
+              {{ $settingAnnotation := .Params.setting }}
+              <strong>
+                {{- partial "value.html" (default "(Standard)" $settingText) -}}
+                {{- if $settingAnnotation }} - {{ partial "value.html" $settingAnnotation }}{{ end -}}
+              </strong>
+            </div>
+            <div class="metric" data-symbol-ascii="{{ .Params.hall }}" data-symbol-aliases="{{ .Params.hall_aliases | jsonify }}">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Hall Symbol" "url" $docHall) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "Hall symbols encode space-group symmetry in a form designed to fix generators and origin choices unambiguously."
+                    "context" "When available, the symbol is rendered in math notation."
+                  )
+                }}
+              </label>
+              {{ $hallSymbolHtml := .Params.hall_html }}
+              {{ $hallSymbolLatex := .Params.hall_latex }}
+              {{ $hallAliasesHtml := .Params.hall_aliases_html }}
+              {{ $hallAliasesLatex := .Params.hall_aliases_latex }}
+              {{ $hallAliases := $hallAliasesHtml }}
+              {{ $hallAliasesAreHtml := true }}
+              {{ if not $hallAliases }}
+                {{ $hallAliases = $hallAliasesLatex }}
+                {{ $hallAliasesAreHtml = false }}
+              {{ end }}
+              {{ $hallAliasesAreLatex := not $hallAliasesAreHtml }}
+              {{ if not $hallAliases }}
+                {{ $hallAliases = .Params.hall_aliases_unicode }}
+                {{ $hallAliasesAreLatex = false }}
+              {{ end }}
+              {{ if not $hallAliases }}
+                {{ $hallAliases = .Params.hall_aliases }}
+                {{ $hallAliasesAreLatex = false }}
+              {{ end }}
+              <strong>
+                {{ if $hallSymbolHtml }}
+                  <span>{{ $hallSymbolHtml | safeHTML }}</span>
+                {{ else if $hallSymbolLatex }}
+                  <span class="math-content">\({{ $hallSymbolLatex }}\)</span>
+                {{ else }}
+                  <span>{{ partial "value.html" (default .Params.hall .Params.hall_key) }}</span>
+                {{ end }}
+              </strong>
+              {{ if $hallAliases }}
+                <div class="metric-aliases-block">
+                  {{ if $hallAliasesAreHtml }}
+                    {{ if reflect.IsSlice $hallAliases }}
+                      {{ range $idx, $alias := $hallAliases }}
+                        {{ if gt $idx 0 }}, {{ end }}<span>{{ $alias | safeHTML }}</span>
+                      {{ end }}
+                    {{ else }}
+                      <span>{{ $hallAliases | safeHTML }}</span>
+                    {{ end }}
+                  {{ else if $hallAliasesAreLatex }}
+                    {{ if reflect.IsSlice $hallAliases }}
+                      {{ range $idx, $alias := $hallAliases }}
+                        {{ if gt $idx 0 }}, {{ end }}<span class="math-content">\({{ $alias }}\)</span>
+                      {{ end }}
+                    {{ else }}
+                      <span class="math-content">\({{ $hallAliases }}\)</span>
+                    {{ end }}
+                  {{ else }}
+                    {{ partial "value.html" $hallAliases }}
+                  {{ end }}
+                </div>
+              {{ end }}
+            </div>
+            <div class="metric metric-tall-two-rows" data-symbol-ascii="{{ .Params.hm_extended }}">
+              <label>
+                {{ partial "field_label.html" (dict "text" "HM SYMBOL EXTENDED" "url" $docHMExtended) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "Extended Hermann-Mauguin notation preserves setting-specific details beyond the short symbol."
+                    "context" "This larger identity tile highlights the extended symbol rendered in math notation when available."
+                  )
+                }}
+              </label>
+              {{ $extendedHMHtml := .Params.hm_extended_html }}
+              {{ $extendedHM := .Params.hm_extended_latex }}
+              <strong>
+                {{ if $extendedHMHtml }}
+                  <span>{{ $extendedHMHtml | safeHTML }}</span>
+                {{ else if $extendedHM }}
+                  <span class="math-content">\({{ $extendedHM }}\)</span>
+                {{ else }}
+                  <span>{{ partial "value.html" .Params.hm_extended }}</span>
+                {{ end }}
+              </strong>
+            </div>
+            <div class="metric">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Point Group" "url" $docPointGroup) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "A point group captures rotational and reflection symmetry while ignoring translations."
+                    "context" "When we have a matching pointgroup page, this value is rendered as a direct link so you can jump from the space-group record to its point-group details."
+                  )
+                }}
+              </label>
+              {{ $pointgroupSlug := .Params.point_group_slug }}
+              <strong>
+                {{ if $pointgroupSlug }}
+                  <a class="inline-detail-link" href="{{ printf "pointgroup/%s/" $pointgroupSlug | relURL }}">{{ partial "value.html" .Params.point_group }}</a>
+                {{ else }}
+                  {{ partial "value.html" .Params.point_group }}
+                {{ end }}
+              </strong>
+            </div>
+            <div class="metric">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Laue Class" "url" $docLaueClass) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "The Laue class is the point group extended by inversion. It describes diffraction symmetry when Friedel's law applies; anomalous scattering can break that intensity equivalence."
+                  )
+                }}
+              </label>
+              <strong>{{ partial "value.html" .Params.laue_class }}</strong>
+            </div>
+            <div class="metric" data-symbol-ascii="{{ .Params.schoenflies }}">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Schoenflies" "url" $docSchoenflies) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "Schoenflies notation is an alternative symmetry-label system common in spectroscopy and molecular-group contexts."
+                    "context" "This identity field prefers the LaTeX rendering for typographic consistency with other symbols."
+                  )
+                }}
+              </label>
+              {{ $schoenfliesHtml := .Params.schoenflies_html }}
+              {{ $schoenfliesLatex := .Params.schoenflies_latex }}
+              <strong>
+                {{ if $schoenfliesHtml }}
+                  <span>{{ $schoenfliesHtml | safeHTML }}</span>
+                {{ else if $schoenfliesLatex }}
+                  <span class="math-content">\({{ $schoenfliesLatex }}\)</span>
+                {{ else }}
+                  <span>{{ partial "value.html" (default .Params.schoenflies_unicode .Params.schoenflies) }}</span>
+                {{ end }}
+              </strong>
+            </div>
+            <div class="metric">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Crystal System" "url" $docCrystalSystem) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "Crystal systems are broad families defined by characteristic symmetry and lattice constraints."
+                    "context" "This value is used by the explorer index filters and is repeated here as part of the identity summary."
+                  )
+                }}
+              </label>
+              <strong>{{ partial "value.html" .Params.crystal_system }}</strong>
+            </div>
+            <div class="metric">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Transform convention" "url" (index $docMap "transform_convention")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "The rule that fixed the published transform x_setting = P*x_std + p from the IT-standard setting to this setting. That transform is defined only up to a normalizer element, which can permute Wyckoff letters; the Wyckoff letters of every setting are carried through this same choice."
+                    "context" "Identity: this is the standard setting. Axis permutation: an orthorhombic setting, transformed by the signed axis permutation of its setting code. Origin shift: origin choice 1, shifted to the inversion centre so that the Wyckoff letters agree with ITA (with an axis permutation for permuted orthorhombic settings). cctbx: the remaining settings (monoclinic cell choices and unique axes, rhombohedral axes), using the cctbx change of basis."
+                  )
+                }}
+              </label>
+              <strong>{{ partial "transform_convention.html" .Params.transform_convention }}</strong>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Details"
+            "id" "details"
+            "toggle_key" "details"
+            "info_general" "This section collects structural flags and counts that describe special properties of the space group and its unit-cell representation."
+            "info_context" "Values are shown with the same labels used across this page, including compact aliases and summary counts."
+          )
+        }}
+        <div data-section-body="details">
+          <div class="mapping-box">
+            <p class="note">
+              HM symbol
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Unicode Hermann-Mauguin symbols are useful for copy-and-paste in notes and documents."
+                  "context" "This line keeps a plain-text HM symbol available outside math-rendered identity tiles."
+                )
+              }}:
+              {{ $hmUnicode := default .Params.hm_short_unicode .Params.short_hm_symbol_unicode }}
+              {{ if not $hmUnicode }}{{ $hmUnicode = .Params.hm_full_unicode }}{{ end }}
+              {{ if not $hmUnicode }}{{ $hmUnicode = .Params.hm_universal_unicode }}{{ end }}
+              {{ if not $hmUnicode }}{{ $hmUnicode = default .Params.hm_short .Params.short_hm_symbol }}{{ end }}
+              {{ partial "value.html" $hmUnicode }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Standard short HM symbol" "url" (index $docMap "hm_short_std")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The ITA standard short Hermann-Mauguin symbol for the space-group type, independent of the setting shown on this page."
+                  "context" "It can differ from the setting-specific short symbol shown in the identity tiles."
+                )
+              }}:
+              {{ $stdShort := .Params.hm_short_std }}
+              {{ with .Params.hm_short_std_markup }}{{ $stdShort = default $stdShort (index . "unicode") }}{{ end }}
+              {{ partial "value.html" $stdShort }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Standard full HM symbol" "url" (index $docMap "hm_full_std")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The ITA standard full Hermann-Mauguin symbol for the space-group type, independent of the setting shown on this page."
+                )
+              }}:
+              {{ $stdFull := .Params.hm_full_std }}
+              {{ with .Params.hm_full_std_markup }}{{ $stdFull = default $stdFull (index . "unicode") }}{{ end }}
+              {{ partial "value.html" $stdFull }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Universal cctbx HM symbol" "url" (index $docMap "hm_cctbx_universal")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The universal Hermann-Mauguin symbol used by cctbx, which appends explicit setting annotations to the base symbol."
+                )
+              }}:
+              {{ partial "value.html" .Params.hm_cctbx_universal }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Bravais type" "url" (index $docMap "bravais_type")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The setting-independent Bravais lattice type: a lower-case crystal-family letter followed by an upper-case lattice symbol (a, m, o, t, h, or c; trigonal and hexagonal share h)."
+                  "context" "Side-centred A, B, or C settings are normalized to the setting-independent S symbol for monoclinic and orthorhombic lattices."
+                )
+              }}:
+              {{ partial "value.html" .Params.bravais_type }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Centring type" "url" (index $docMap "centring_type")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The setting-dependent centring symbol: P, A, B, C, I, F, or R for these data. Rhombohedral groups use R with hexagonal axes and P with primitive rhombohedral axes; their Bravais type remains hR."
+                )
+              }}:
+              {{ partial "value.html" .Params.centring_type }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Enantiomorphic counterpart IT number" "url" (index $docMap "it_number_enantiomorphic")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "For enantiomorphic space groups, the International Tables number of the mirror-image space-group type."
+                )
+              }}:
+              {{ partial "value.html" .Params.it_number_enantiomorphic }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Spglib Hall symbol" "url" (index $docMap "spglib_hall")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The Hall symbol for this setting as spelled by the spglib library; it denotes the same setting as the Hall symbol above but may differ in spelling conventions."
+                )
+              }}:
+              {{ partial "value.html" .Params.spglib_hall }}
+              &nbsp;&mdash;&nbsp;
+              {{ partial "field_label.html" (dict "text" "spglib Hall numbers" "url" (index $docMap "spglib_hall_numbers")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Spglib enumerates 530 settings with Hall numbers 1 to 530; this lists every spglib Hall number whose Hall symbol matches this entry."
+                )
+              }}:
+              {{ partial "value.html" .Params.spglib_hall_numbers }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Asymmetric unit" "url" (index $docMap "asu_str")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "An asymmetric unit is a fundamental region containing one representative of each point orbit under the space group, with rules assigning boundary points to exactly one representative."
+                  "context" "This is the plain-string rendering; the underlying dataset also stores the structured plane-and-rule representation under the asu field. Bracketed conditions refine boundary ownership."
+                )
+              }}:
+              {{ partial "value.html" (default .Params.asym_unit .Params.asu_str) }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Shape-only asymmetric unit" "url" (index $docMap "asu_shape_only_str")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The geometric shape part of the asymmetric-unit restrictions, without the conditional boundary refinements."
+                )
+              }}:
+              {{ partial "value.html" .Params.asu_shape_only_str }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Wyckoff sets" "url" (index $docMap "wyckoff_sets")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Wyckoff sets group positions interchanged by the generated finite cctbx Euclidean-normalizer action, preserving multiplicity and site-symmetry type. They do not claim equivalence classes under the full affine normalizer or all continuous origin shifts."
+                )
+              }}:
+              {{ $wyckoffSets := .Params.wyckoff_sets }}
+              {{ if $wyckoffSets }}
+                {{ range $idx, $set := $wyckoffSets }}{{ if gt $idx 0 }} {{ end }}{{ printf "{%s}" (delimit $set ", ") }}{{ end }}
+              {{ else }}
+                &mdash;
+              {{ end }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Centering translations count" "url" (index $docMap "n_centering_translations")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Number of distinct lattice translations modulo integer cell translations in this setting, including the zero vector. Rhombohedral primitive axes therefore have count one."
+                  "context" "It equals the length of the centering-translation list used in the Wyckoff and normalizer tables."
+                )
+              }}:
+              {{ partial "value.html" (default .Params.centering_translation_vector_count .Params.n_ltr) }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Point-group symop count" "url" (index $docMap "n_pointgroup_symops")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Number of operations of the point group of this space group."
+                  "context" "It equals the number of representative operations, one per coset of the centering translations."
+                )
+              }}:
+              {{ partial "value.html" (default .Params.pointgroup_symop_count .Params.n_smx) }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Space-group symop count" "url" (index $docMap "n_symops")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Number of symmetry operations in the finite operation list for this setting."
+                  "context" "It counts operations modulo integer cell translations, including centering and inversion. It equals the reduced table length multiplied by the centering-translation count."
+                )
+              }}:
+              {{ partial "value.html" (default .Params.symop_count .Params.order_z) }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "FFT grid factors" "url" (index $docMap "cctbx_fft_grid_factors")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "Per-axis factors that an FFT grid dimension must be divisible by for symmetry-adapted sampling, derived from cctbx."
+                  "context" "Three variants are given: from the space-group translations, from the structure seminvariants, and refined against the Euclidean normalizer."
+                )
+              }}:
+              {{ $fft := .Params.cctbx_fft_grid_factors }}
+              {{ if $fft }}
+                space group [{{ delimit (index $fft "space_group") ", " }}];
+                seminvariant [{{ delimit (index $fft "seminvariant") ", " }}];
+                euclidean [{{ delimit (index $fft "euclidean") ", " }}]
+              {{ else }}
+                &mdash;
+              {{ end }}
+            </p>
+            {{ $euclideanNormalizer := .Params.euclidian_normalizer }}
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Index in the Euclidean normalizer" "url" (index $docMap "index_in_normalizer")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The number of cosets of the space group in its listed Euclidean normalizer, modulo the continuous origin shifts, the trivial coset included. Each nontrivial coset maps the group onto itself while giving a different but equivalent description, for example with another origin."
+                  "context" "It equals the number of Euclidean normalizer operations divided by the space-group symop count, e.g. 2 for Fm-3m and 8 for P-1."
+                )
+              }}:
+              {{ with $euclideanNormalizer }}{{ partial "value.html" .index_in_normalizer }}{{ else }}&mdash;{{ end }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Euclidean normalizer translations" "url" (index $docMap "normalizer_translations")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The pure translations of the listed Euclidean normalizer, modulo integer and continuous translations: the centering translations of the space group together with its discrete permissible origin shifts."
+                  "context" "The counts in parentheses give the number of these translations and how many of them are centering translations of the space group itself."
+                )
+              }}:
+              {{ with $euclideanNormalizer }}
+                {{ with .normalizer_translations }}{{ range $idx, $vec := . }}{{ if gt $idx 0 }}; {{ end }}({{ delimit $vec "," }}){{ end }}{{ else }}&mdash;{{ end }}
+                ({{ partial "value.html" .n_centering_translations }} in total, {{ partial "value.html" .n_space_group_centering_translations }} of them centering)
+              {{ else }}
+                &mdash;
+              {{ end }}
+            </p>
+            {{ with .Params.other_labels }}
+              <p class="note">
+                {{ partial "field_label.html" (dict "text" "Wyckoff letters under the other setting label" "url" (index $docMap "setting_alias_wyckoff_letters")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "This Hall setting carries two International Tables setting labels, each with a page of its own. The symmetry operations are the same, but each label has its own transform to the standard setting, and Wyckoff letters are carried through that transform, so some positions have another letter under the other label."
+                    "context" "Listed as the letter on this page → the letter under the other label. Subgroup relations that name this setting by its Hall symbol alone use the letters of its primary label."
+                  )
+                }}:
+                {{ range $idx, $other := . }}
+                  {{- if gt $idx 0 }}; {{ end -}}
+                  {{ with $other.page_key }}<a class="inline-detail-link" href="{{ printf "hm/%s/" . | relURL }}">{{ $other.hm_entry }}</a>{{ else }}{{ $other.hm_entry }}{{ end }} ({{ $other.setting_it_nc }}):
+                  {{ $changed := slice }}
+                  {{ range $other.letters }}{{ if ne .letter .alias_letter }}{{ $changed = $changed | append (printf "%s → %s" .letter .alias_letter) }}{{ end }}{{ end }}
+                  {{ if $changed }}{{ delimit (sort $changed) ", " }}, other letters unchanged{{ else }}all letters unchanged{{ end }}
+                {{- end }}
+              </p>
+            {{ end }}
+          </div>
+          {{ $seminvariants := .Params.structure_seminvariants }}
+          {{ if $seminvariants }}
+            <div class="mapping-box">
+              <p class="note">
+                {{ partial "field_label.html" (dict "text" "Structure seminvariants" "url" (index $docMap "structure_seminvariants")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "Each vector v with positive modulus m generates a discrete allowed origin shift v/m; modulus zero specifies a continuous direction. A seminvariant reciprocal index h satisfies h·v = 0 modulo m, or h·v = 0 when m is zero."
+                    "context" "These conditions describe origin-independent phases under the allowed shifts; they are not systematic-absence conditions for reflection intensities."
+                  )
+                }}
+              </p>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>vector</th>
+                    <th>modulus</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{ range $idx, $sv := $seminvariants }}
+                    <tr>
+                      <td>{{ add $idx 1 }}</td>
+                      <td>{{ partial "value.html" (delimit $sv.vector ", ") }}</td>
+                      <td>{{ partial "value.html" $sv.modulus }}</td>
+                    </tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Symmetry Operations"
+            "id" "symmetry-operations"
+            "toggle_key" "symops"
+            "doc_url" $docSymops
+            "info_general" "Symmetry operations describe coordinate transformations that leave the crystal invariant."
+            "info_context" "This table lists one operation per class modulo the centering translations. Apply every centering translation to every listed operation to recover the full set of operations."
+          )
+        }}
+        <div data-section-body="symops">
+          <div class="mapping-box">
+            {{ $symops := .Params.symops_mod_centering }}
+            {{ if $symops }}
+              {{ $centeringTranslations := .Params.centering_translations_xyz }}
+              {{ if not $centeringTranslations }}
+                {{ $centeringTranslations = slice "0,0,0" }}
+              {{ end }}
+              <p class="note">
+                Symmetry operations modulo centering translations.
+                {{ partial "info_dot.html" (dict "general" "This reduced list keeps one symmetry operation for each operation class modulo the centering translations of the setting." "context" "Combine each listed operation with the centering translations shown in the xyz column header to recover the full operation list.") }}
+              </p>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>
+                      {{ partial "field_label.html" (dict "text" "xyz mod centerings" "url" $docSymopsModCentering) }}
+                      <span class="table-header-subline">{{ partial "orbit.html" $centeringTranslations }}</span>
+                      {{ partial "info_dot.html" (dict "general" "Coordinate-form operations express transformed x, y, z values." "context" "The full operation list is recovered by combining each listed operation with the centering translations shown above, with coordinates understood modulo lattice translations.") }}
+                    </th>
+                    <th>
+                      rot_type
+                      {{ partial "info_dot.html" (dict "general" "Rotation type labels classify rotational character such as order or inversion pairing." "context" "This column keeps the short rot_type labels shown in the table.") }}
+                    </th>
+                    <th>
+                      screw/glide
+                      {{ partial "info_dot.html" (dict "general" "Screw and glide components add fractional translations to rotational or reflection operations." "context" "The listed fractional vector v is the intrinsic translation: if the linear part P has order n, repeating the affine operation n times gives translation n*v.") }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{ range $index, $op := $symops }}
+                    <tr>
+                      <td>{{ add $index 1 }}</td>
+                      <td>{{ partial "value.html" $op.xyz }}</td>
+                      <td>{{ partial "value.html" $op.rot_type }}</td>
+                      <td>{{ partial "value.html" $op.screw_glide }}</td>
+                    </tr>
+                  {{ end }}
+                </tbody>
+              </table>
+              <p class="note">Showing {{ len $symops }} operation{{ if ne (len $symops) 1 }}s{{ end }} modulo centering translations.</p>
+            {{ else }}
+              <p class="note">No symmetry operations in this entry.</p>
+            {{ end }}
+          </div>
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Wyckoff Positions"
+            "id" "wyckoff-positions"
+            "toggle_key" "wyckoff"
+            "doc_url" (index $docMap "wyckoff")
+            "info_general" "A Wyckoff position is a family of orbits whose site-symmetry subgroups are conjugate within the space group. Different letters can share the same multiplicity and site-symmetry symbol."
+            "info_context" "The table lists each orbit modulo centering translations. Apply every centering translation to every listed reduced coordinate to recover the full orbit."
+          )
+        }}
+        <div data-section-body="wyckoff">
+          <div class="mapping-box">
+            {{ $wyckoffItems := .Params.wyckoff_items }}
+            {{ if $wyckoffItems }}
+              {{ if gt (len $wyckoffItems) 0 }}
+                {{ $centeringTranslations := .Params.centering_translations_xyz }}
+                {{ if not $centeringTranslations }}
+                  {{ $centeringTranslations = slice "0,0,0" }}
+                {{ end }}
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>
+                        Label
+                        {{ partial "info_dot.html" (dict "general" "Wyckoff labels are letter identifiers for site classes within a space group." "context" "Labels are shown directly in their table form.") }}
+                      </th>
+                      <th>
+                        Multiplicity
+                        {{ partial "info_dot.html" (dict "general" "Multiplicity is the number of equivalent points generated from one representative site." "context" "Values here match each listed Wyckoff label in this setting.") }}
+                      </th>
+                      <th>
+                        Site Symmetry
+                        {{ partial "info_dot.html" (dict "general" "Site symmetry is the subgroup that leaves a representative site fixed." "context" "This column uses short site-symmetry text.") }}
+                      </th>
+                      <th>
+                        Orbit mod centerings (xyz)
+                        <span class="table-header-subline">{{ partial "orbit.html" $centeringTranslations }}</span>
+                        {{ partial "info_dot.html" (dict "general" "This column lists the non-centering part of the Wyckoff orbit." "context" "Obtain the full orbit by adding each centering vector to each reduced coordinate, modulo integer cell translations. Multiplicities apply to generic allowed parameter values; special values can belong to a different Wyckoff position.") }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {{ range $wyckoffItems }}
+                      {{ $orbit := .orbit_mod_centering_xyz }}
+                      {{ if not $orbit }}{{ $orbit = .orbit_xyz }}{{ end }}
+                      {{ $orbitText := partial "orbit.html" $orbit }}
+                      <tr>
+                        <td>{{ .label }}</td>
+                        <td>{{ partial "value.html" .multiplicity }}</td>
+                        <td>{{ partial "value.html" .sitesym }}</td>
+                        <td class="orbit-cell">{{ $orbitText }}</td>
+                      </tr>
+                    {{ end }}
+                  </tbody>
+                </table>
+                <p class="note">{{ len $wyckoffItems }} Wyckoff position{{ if ne (len $wyckoffItems) 1 }}s{{ end }} listed.</p>
+              {{ else }}
+                <p class="note">No Wyckoff labels present.</p>
+              {{ end }}
+            {{ else }}
+              <p class="note">No Wyckoff data available.</p>
+            {{ end }}
+          </div>
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Maximal Subgroups"
+            "id" "maximal-subgroups"
+            "toggle_key" "max_subgroups"
+            "doc_url" (index $docMap "baernighausen")
+            "info_general" "A maximal subgroup is a proper subgroup with no intermediate subgroup between it and the parent group."
+            "info_context" "Buttons identify the target HM symbol, ITA number, subgroup index, and setting. Distinct generated embeddings are retained; their matrices and splitting maps are shown below. Same-ITA relations are presented separately under Isomorphic Subgroups and Setting Transformations."
+          )
+        }}
+        <div data-section-body="max_subgroups">
+          {{ $maxSubs := .Params.maximal_subgroup_mappings }}
+          {{ if $maxSubs }}
+            <div class="mapping-box" data-mapping-box>
+              <div class="mapping-tabs" role="tablist" aria-label="Maximal subgroup mappings">
+                {{ range $idx, $item := $maxSubs }}
+                  {{ $hmLabelLatex := $item.hm_short_latex }}
+                  {{ $hmLabelHtml := $item.hm_short_html }}
+                  {{ $hmLabel := default $item.hall_key (default $item.hm_short $item.hm_short_unicode) }}
+                  {{ $tabId := printf "max-tab-%d" $idx }}
+                  <div class="mapping-tab-item" data-mapping-tab-item>
+                    <button
+                      class="mapping-tab-btn{{ if eq $idx 0 }} is-active{{ end }}"
+                      type="button"
+                      role="tab"
+                      id="{{ $tabId }}"
+                      data-mapping-tab
+                      data-target-id="{{ printf "max-panel-%d" $idx }}"
+                      data-is-reference-setting="{{ if $item.is_reference_setting }}true{{ else }}false{{ end }}"
+                      aria-controls="{{ printf "max-panel-%d" $idx }}"
+                      aria-selected="{{ if eq $idx 0 }}true{{ else }}false{{ end }}"
+                    >
+                      <span>{{ if $hmLabelLatex }}<span class="math-content">\({{ $hmLabelLatex }}\)</span>{{ else if $hmLabelHtml }}{{ $hmLabelHtml | safeHTML }}{{ else }}{{ $hmLabel }}{{ end }} #{{ partial "value.html" $item.ita_number }} ({{ partial "value.html" $item.index }}); {{ $item.setting_it_nc }}{{ if gt (int (default 1 $item.n_conjugacy_classes)) 1 }} · class {{ $item.conjugacy_class }}{{ end }} · No. {{ add $idx 1 }}</span>
+                    </button>
+                    {{ with $item.page_key }}
+                      <a
+                        class="mapping-tab-external-link"
+                        href="{{ printf "hm/%s/" . | relURL }}"
+                        aria-label="Open {{ $hmLabel }} spacegroup page"
+                        title="Open spacegroup page"
+                      >
+                        <img
+                          class="mapping-tab-external-icon"
+                          src="{{ "icons/Hicon_Pack_1/external-link.svg" | relURL }}"
+                          alt=""
+                          aria-hidden="true"
+                        />
+                      </a>
+                    {{ end }}
+                  </div>
+                {{ end }}
+              </div>
+              <p class="note" data-mapping-empty hidden>No ITA-reference subgroup mappings in this mode.</p>
+              {{ range $idx, $item := $maxSubs }}
+                {{ $rows := $item.wyckoff_rows }}
+                {{ $targetCentering := $item.centering_translations_xyz }}
+                {{ if and (not $targetCentering) $rows }}
+                  {{ $targetCentering = (index $rows 0).h_centering_translations_xyz }}
+                {{ end }}
+                {{ if not $targetCentering }}
+                  {{ $targetCentering = slice "0,0,0" }}
+                {{ end }}
+                <div
+                  class="mapping-panel"
+                  id="{{ printf "max-panel-%d" $idx }}"
+                  role="tabpanel"
+                  data-mapping-panel
+                  data-is-reference-setting="{{ if $item.is_reference_setting }}true{{ else }}false{{ end }}"
+                  {{ if ne $idx 0 }}hidden{{ end }}
+                >
+                  <p class="note">
+                    P={{ partial "value.html" $item.transformation_matrix_text }}, p={{ partial "value.html" $item.origin_shift_text }};
+                    type={{ partial "value.html" $item.subgroup_type }}{{ with $item.k_subtype }} ({{ . }}){{ end }}{{ with $item.conjugacy_class }};
+                    conjugacy class {{ . }} of {{ partial "value.html" $item.n_conjugacy_classes }}, {{ partial "value.html" $item.n_conjugate_subgroups }} conjugate subgroup{{ if ne (int $item.n_conjugate_subgroups) 1 }}s{{ end }}{{ end }}.
+                    {{ partial "info_dot.html" (dict "general" "The embedding is x_G = P*x_H + p; P is shown as rows, with subgroup basis vectors as its columns in the parent basis. Index [G:H] = |det(P)| times n_symops(G)/n_symops(H)." "context" "A t subgroup preserves the full translation lattice; a k subgroup preserves the point-group order. Subgroups of this type and index fall into the listed number of conjugacy classes under G; one embedding is shown per class, and the conjugate-subgroup count is the size of its class (1 for a normal subgroup). Classes related only by the normalizer of G are different symmetry reductions with, in general, different splittings. The splitting maps below run from parent coordinates to child coordinates and include the choices of child-orbit representatives.") }}
+                  </p>
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>
+                          G WP
+                          {{ partial "info_dot.html" (dict "general" "A Wyckoff position in G is a family of orbits whose site-symmetry subgroups are conjugate within G; G is the current parent group." "context" "G WP denotes the parent-group side of each splitting relation.") }}
+                        </th>
+                        <th>
+                          H WP
+                          {{ partial "info_dot.html" (dict "general" "A Wyckoff position in H refers to the corresponding site class in the subgroup." "context" "H WP shows the mapped subgroup position for each row.") }}
+                        </th>
+                        <th>
+                          H Orbit mod centerings
+                          <span class="table-header-subline">{{ partial "orbit.html" $targetCentering }}</span>
+                          {{ partial "info_dot.html" (dict "general" "An H orbit is the representative coordinate orbit in the subgroup setting, reduced modulo centering translations when available." "context" "Add each header centering translation to each reduced coordinate, modulo integer cell translations. The orbit parameters are local to H; the branch and affine map specify its relation to the parent.") }}
+                        </th>
+                        <th>
+                          Algebraic Map
+                          {{ partial "info_dot.html" (dict "general" "Each splitting map takes the actual parent first-orbit coordinate shown under G WP to a representative child coordinate in H." "context" "Substitute the parent coordinate triple into x, y, z; these inputs are coordinates, not necessarily independent Wyckoff parameters. Repeated H letters denote distinct child orbits.") }}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {{ if $rows }}
+                        {{ range $rows }}
+                          {{ $hOrbit := .h_orbit_mod_centering_xyz }}
+                          {{ if not $hOrbit }}{{ $hOrbit = .h_first_orbit_xyz }}{{ end }}
+                          <tr>
+                            {{ $showGroupCell := true }}
+                            {{ if isset . "g_wp_show" }}
+                              {{ $showGroupCell = .g_wp_show }}
+                            {{ end }}
+                            {{ if $showGroupCell }}
+                              {{ $rowspan := 1 }}
+                              {{ if and (isset . "g_wp_rowspan") (gt .g_wp_rowspan 1) }}
+                                {{ $rowspan = .g_wp_rowspan }}
+                              {{ end }}
+                              <td{{ if gt $rowspan 1 }} rowspan="{{ $rowspan }}"{{ end }}>{{ partial "value.html" (default .g_wp .g_wp_display) }}{{ with .g_first_orbit_xyz }}<span class="table-header-subline">({{ . }})</span>{{ end }}</td>
+                            {{ end }}
+                            <td>{{ partial "value.html" (default .h_wp .h_wp_display) }}{{ with .h_first_orbit_xyz }}<span class="table-header-subline">branch: ({{ . }})</span>{{ end }}</td>
+                            <td class="orbit-cell">
+                              {{ if reflect.IsSlice $hOrbit }}
+                                {{ partial "orbit.html" $hOrbit }}
+                              {{ else }}
+                                {{ partial "value.html" $hOrbit }}
+                              {{ end }}
+                            </td>
+                            <td>
+                              {{ if and .affine_xyz (ge (len .affine_xyz) 3) }}
+                                x'={{ index .affine_xyz 0 }}; y'={{ index .affine_xyz 1 }}; z'={{ index .affine_xyz 2 }}
+                              {{ else }}
+                                —
+                              {{ end }}
+                            </td>
+                          </tr>
+                        {{ end }}
+                      {{ else }}
+                        <tr><td colspan="4">No Wyckoff splitting data available.</td></tr>
+                      {{ end }}
+                    </tbody>
+                  </table>
+                </div>
+              {{ end }}
+            </div>
+          {{ else }}
+            <p class="note">No subgroup mappings available.</p>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Minimal Supergroups"
+            "id" "minimal-supergroups"
+            "toggle_key" "min_supergroups"
+            "doc_url" (index $docMap "baernighausen")
+            "info_general" "A minimal supergroup G contains the current group H as a maximal proper subgroup: there is no group strictly between H and G."
+            "info_context" "Buttons identify a generated parent G above the current subgroup H. These are the incoming relations in the supplied finite dataset, not an enumeration of all possible supergroup embeddings. Same-ITA relations are presented separately."
+          )
+        }}
+        <div data-section-body="min_supergroups">
+          {{ $minSup := .Params.minimal_supergroup_mappings }}
+          {{ if $minSup }}
+            <div class="mapping-box" data-mapping-box>
+              <div class="mapping-tabs" role="tablist" aria-label="Minimal supergroup mappings">
+                {{ range $idx, $item := $minSup }}
+                  {{ $hmLabelLatex := $item.hm_short_latex }}
+                  {{ $hmLabelHtml := $item.hm_short_html }}
+                  {{ $hmLabel := default $item.hall_key (default $item.hm_short $item.hm_short_unicode) }}
+                  {{ $tabId := printf "min-tab-%d" $idx }}
+                  <div class="mapping-tab-item" data-mapping-tab-item>
+                    <button
+                      class="mapping-tab-btn{{ if eq $idx 0 }} is-active{{ end }}"
+                      type="button"
+                      role="tab"
+                      id="{{ $tabId }}"
+                      data-mapping-tab
+                      data-target-id="{{ printf "min-panel-%d" $idx }}"
+                      data-is-reference-setting="{{ if $item.is_reference_setting }}true{{ else }}false{{ end }}"
+                      aria-controls="{{ printf "min-panel-%d" $idx }}"
+                      aria-selected="{{ if eq $idx 0 }}true{{ else }}false{{ end }}"
+                    >
+                      <span>{{ if $hmLabelLatex }}<span class="math-content">\({{ $hmLabelLatex }}\)</span>{{ else if $hmLabelHtml }}{{ $hmLabelHtml | safeHTML }}{{ else }}{{ $hmLabel }}{{ end }} #{{ partial "value.html" $item.ita_number }} ({{ partial "value.html" $item.index }}); {{ $item.setting_it_nc }}{{ if gt (int (default 1 $item.n_conjugacy_classes)) 1 }} · class {{ $item.conjugacy_class }}{{ end }} · No. {{ add $idx 1 }}</span>
+                    </button>
+                    {{ with $item.page_key }}
+                      <a
+                        class="mapping-tab-external-link"
+                        href="{{ printf "hm/%s/" . | relURL }}"
+                        aria-label="Open {{ $hmLabel }} spacegroup page"
+                        title="Open spacegroup page"
+                      >
+                        <img
+                          class="mapping-tab-external-icon"
+                          src="{{ "icons/Hicon_Pack_1/external-link.svg" | relURL }}"
+                          alt=""
+                          aria-hidden="true"
+                        />
+                      </a>
+                    {{ end }}
+                  </div>
+                {{ end }}
+              </div>
+              <p class="note" data-mapping-empty hidden>No ITA-reference supergroup mappings in this mode.</p>
+              {{ range $idx, $item := $minSup }}
+                {{ $rows := $item.wyckoff_rows }}
+                {{ $targetCentering := $item.centering_translations_xyz }}
+                {{ if and (not $targetCentering) $rows }}
+                  {{ $targetCentering = (index $rows 0).h_centering_translations_xyz }}
+                {{ end }}
+                {{ if not $targetCentering }}
+                  {{ $targetCentering = slice "0,0,0" }}
+                {{ end }}
+                <div
+                  class="mapping-panel"
+                  id="{{ printf "min-panel-%d" $idx }}"
+                  role="tabpanel"
+                  data-mapping-panel
+                  data-is-reference-setting="{{ if $item.is_reference_setting }}true{{ else }}false{{ end }}"
+                  {{ if ne $idx 0 }}hidden{{ end }}
+                >
+                  <p class="note">
+                    P={{ partial "value.html" $item.transformation_matrix_text }}, p={{ partial "value.html" $item.origin_shift_text }};
+                    type={{ partial "value.html" $item.subgroup_type }}{{ with $item.k_subtype }} ({{ . }}){{ end }}{{ with $item.conjugacy_class }};
+                    conjugacy class {{ . }} of {{ partial "value.html" $item.n_conjugacy_classes }}, {{ partial "value.html" $item.n_conjugate_subgroups }} conjugate subgroup{{ if ne (int $item.n_conjugate_subgroups) 1 }}s{{ end }}{{ end }}.
+                    {{ partial "info_dot.html" (dict "general" "The embedding is x_G = P*x_H + p; P is shown as rows, with subgroup basis vectors as its columns in the parent basis. Index [G:H] = |det(P)| times n_symops(G)/n_symops(H)." "context" "A t subgroup preserves the full translation lattice; a k subgroup preserves the point-group order. Subgroups of this type and index fall into the listed number of conjugacy classes under G; one embedding is shown per class, and the conjugate-subgroup count is the size of its class (1 for a normal subgroup). Classes related only by the normalizer of G are different symmetry reductions with, in general, different splittings. The splitting maps below run from parent coordinates to child coordinates and include the choices of child-orbit representatives.") }}
+                  </p>
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>
+                          G WP
+                          {{ partial "info_dot.html" (dict "general" "A Wyckoff position in G refers to a site class in the selected supergroup." "context" "G is the parent in the splitting G to H; it is not the current page group in this table.") }}
+                        </th>
+                        <th>
+                          H WP
+                          {{ partial "info_dot.html" (dict "general" "A Wyckoff position in H is a site class in the current subgroup." "context" "H WP reports a child of the parent G orbit after symmetry reduction to the current group H.") }}
+                        </th>
+                        <th>
+                          H Orbit mod centerings
+                          <span class="table-header-subline">{{ partial "orbit.html" $targetCentering }}</span>
+                          {{ partial "info_dot.html" (dict "general" "This is the generic H orbit in the current subgroup setting, reduced modulo its centering translations." "context" "Add each header centering translation to each reduced coordinate, modulo integer cell translations. The orbit parameters are local to H; the branch and affine map specify its relation to the parent.") }}
+                        </th>
+                        <th>
+                          Algebraic Map
+                          {{ partial "info_dot.html" (dict "general" "The displayed affine map runs from the selected parent G first-orbit coordinate to the current subgroup H, just as in the maximal-subgroup table." "context" "Substitute the actual G coordinate triple shown under its label into x, y, z. The table describes splitting G to H, not an inverse map that lifts arbitrary H coordinates to G.") }}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {{ if $rows }}
+                        {{ range $rows }}
+                          {{ $hOrbit := .h_orbit_mod_centering_xyz }}
+                          {{ if not $hOrbit }}{{ $hOrbit = .h_first_orbit_xyz }}{{ end }}
+                          <tr>
+                            {{ $showGroupCell := true }}
+                            {{ if isset . "g_wp_show" }}
+                              {{ $showGroupCell = .g_wp_show }}
+                            {{ end }}
+                            {{ if $showGroupCell }}
+                              {{ $rowspan := 1 }}
+                              {{ if and (isset . "g_wp_rowspan") (gt .g_wp_rowspan 1) }}
+                                {{ $rowspan = .g_wp_rowspan }}
+                              {{ end }}
+                              <td{{ if gt $rowspan 1 }} rowspan="{{ $rowspan }}"{{ end }}>{{ partial "value.html" (default .g_wp .g_wp_display) }}{{ with .g_first_orbit_xyz }}<span class="table-header-subline">({{ . }})</span>{{ end }}</td>
+                            {{ end }}
+                            <td>{{ partial "value.html" (default .h_wp .h_wp_display) }}{{ with .h_first_orbit_xyz }}<span class="table-header-subline">branch: ({{ . }})</span>{{ end }}</td>
+                            <td class="orbit-cell">
+                              {{ if reflect.IsSlice $hOrbit }}
+                                {{ partial "orbit.html" $hOrbit }}
+                              {{ else }}
+                                {{ partial "value.html" $hOrbit }}
+                              {{ end }}
+                            </td>
+                            <td>
+                              {{ if and .affine_xyz (ge (len .affine_xyz) 3) }}
+                                x'={{ index .affine_xyz 0 }}; y'={{ index .affine_xyz 1 }}; z'={{ index .affine_xyz 2 }}
+                              {{ else }}
+                                —
+                              {{ end }}
+                            </td>
+                          </tr>
+                        {{ end }}
+                      {{ else }}
+                        <tr><td colspan="4">No Wyckoff splitting data available.</td></tr>
+                      {{ end }}
+                    </tbody>
+                  </table>
+                </div>
+              {{ end }}
+            </div>
+          {{ else }}
+            <p class="note">No supergroup mappings available.</p>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Normalizer"
+            "id" "euclidean-normalizer"
+            "toggle_key" "normalizer"
+            "info_general" "A normalizer captures transformations that map a group to itself under conjugation, helping classify equivalent embeddings."
+            "info_context" "This explorer shows discrete Euclidean normalizer operations and, when present, basis vectors for the continuous part."
+          )
+        }}
+        <div data-section-body="normalizer">
+          {{ $euclidian := .Params.euclidian_normalizer }}
+          {{ $affine := .Params.affine_normalizer }}
+          {{ $continuous := .Params.continuous_euclidian_normalizer }}
+          {{ if or $euclidian $affine $continuous }}
+            <div class="normalizer-stack">
+              <div class="mapping-box">
+                <p class="note">
+                  {{ partial "field_label.html" (dict "text" "Discrete Euclidean normalizer operations modulo centering translations" "url" (index $docMap "euclidean_normalizer")) }}
+                  {{ partial "info_dot.html" (dict "general" "This finite list comes from expanding the space group with cctbx Euclidean-normalizer generators, modulo integer cell translations. Its operations preserve the general metric of the recorded setting and normalize the group." "context" "The reduction uses the original space group's centering translations shown in the header, not all translations added by the normalizer. Adding these vectors recovers the generated finite list. Continuous origin shifts are listed separately; this is not the complete Euclidean normalizer of every special lattice metric.") }}
+                </p>
+                {{ if $euclidian }}
+                  {{ $symopsModCentering := $euclidian.symops_mod_centering }}
+                  {{ if $symopsModCentering }}
+                    {{ $normalizerCenteringTranslations := $euclidian.centering_translations_xyz }}
+                    {{ if not $normalizerCenteringTranslations }}
+                      {{ $normalizerCenteringTranslations = .Params.centering_translations_xyz }}
+                    {{ end }}
+                    {{ if not $normalizerCenteringTranslations }}
+                      {{ $normalizerCenteringTranslations = slice "0,0,0" }}
+                    {{ end }}
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>
+                            {{ partial "field_label.html" (dict "text" "xyz mod centerings" "url" (index $docMap "euclidean_normalizer")) }}
+                            <span class="table-header-subline">{{ partial "orbit.html" $normalizerCenteringTranslations }}</span>
+                          </th>
+                          <th>rot_type</th>
+                          <th>sense</th>
+                          <th>axis</th>
+                          <th>screw/glide</th>
+                          <th>origin_shift {{ partial "info_dot.html" (dict "general" "The shift q to a symmetry-element origin satisfies (I-P)*q = p-v, where v is the screw/glide vector." "context" "This descriptor differs from the affine translation p in x' = P*x + p.") }}</th>
+                          <th>P det</th>
+                          <th>P</th>
+                          <th>p</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {{ range $index, $op := $symopsModCentering }}
+                          <tr>
+                            <td>{{ add $index 1 }}</td>
+                            <td>{{ partial "value.html" $op.xyz }}</td>
+                            <td>{{ partial "value.html" $op.rot_type }}</td>
+                            <td>{{ partial "value.html" $op.sense }}</td>
+                            <td>{{ partial "value.html" (delimit $op.axis ", ") }}</td>
+                            <td>{{ partial "value.html" $op.screw_glide }}</td>
+                            <td>{{ partial "value.html" $op.origin_shift }}</td>
+                            <td>{{ partial "value.html" $op.P_det }}</td>
+                            <td>
+                              {{ if $op.P }}
+                                {{ range $rowIdx, $row := $op.P }}{{ if gt $rowIdx 0 }}; {{ end }}[{{ delimit $row ", " }}]{{ end }}
+                              {{ else }}
+                                —
+                              {{ end }}
+                            </td>
+                            <td>{{ partial "value.html" (delimit $op.p ", ") }}</td>
+                          </tr>
+                        {{ end }}
+                      </tbody>
+                    </table>
+                    <p class="note">Showing {{ len $symopsModCentering }} Euclidean normalizer operation{{ if ne (len $symopsModCentering) 1 }}s{{ end }} modulo centering translations.</p>
+                  {{ else }}
+                    <p class="note">No discrete Euclidean normalizer operations available.</p>
+                  {{ end }}
+                {{ else }}
+                  <p class="note">No discrete Euclidean normalizer data available.</p>
+                {{ end }}
+              </div>
+
+              <div class="mapping-box normalizer-inner-box">
+                <p class="note">
+                  {{ partial "field_label.html" (dict "text" "Nontrivial discrete affine normalizer operations (coset representatives modulo the space group)" "url" (index $docMap "affine_normalizer")) }}
+                  {{ partial "info_dot.html" (dict "general" "Affine normalizer coset representatives generated from bounded unimodular integer linear parts; each row represents one equivalence class modulo the space group." "context" "This is a finite bounded representative table with integer linear entries in {-1,0,1}, not the complete infinite affine normalizer. The identity coset is omitted; nontrivial pure-translation cosets can remain. Each compatible system means that the linear part preserves every metric in that reference-setting family after transport to this Hall basis. P orthogonal tests the general physical metric of this setting (PᵀgP = g), not PᵀP = I in fractional coordinates.") }}
+                </p>
+                {{ if $affine }}
+                  <p class="mapping-meta">
+                    n_symops={{ partial "value.html" (default $affine.n_symops $affine.n_ops) }};
+                    n_distinct_cosets={{ partial "value.html" $affine.n_distinct_cosets }};
+                    n_linear_parts={{ partial "value.html" $affine.n_linear_parts }};
+                    n_coset_representatives_before_metric_filter={{ partial "value.html" (default $affine.n_coset_representatives $affine.n_coset_representatives_before_metric_filter) }};
+                    n_raw_candidates={{ partial "value.html" $affine.n_raw_candidates }};
+                    candidate_set={{ partial "value.html" $affine.candidate_set }}{{ with $affine.bounds }}; bounds: det_abs={{ partial "value.html" .det_abs }}, max_abs_linear_entry={{ partial "value.html" .max_abs_linear_entry }}{{ with .basis }}, basis={{ . }}{{ end }}{{ end }}{{ with $affine.search_hall_entry }}; searched in <a class="inline-detail-link" href="{{ printf "hall/%s/" . | relURL }}">{{ . }}</a>{{ end }}.
+                    {{ partial "info_dot.html" (dict "general" "n_symops counts the listed records and equals the table length; n_distinct_cosets counts the cosets they represent, since a coset is listed once per metric family it is needed for (rows sharing a coset id). n_coset_representatives_before_metric_filter counts the cosets found by the bounded search before the metric filter, which removes cosets only for triclinic and monoclinic groups. The raw candidate count describes the bounded search; the candidates themselves are not stored." "context" (printf "The search is done in the reference setting named after 'searched in', in whose axes the bounds apply; other settings list the conjugates of its records through the published setting transform, so a coset has the same id in every setting. Metric filter: %s" (default "—" $affine.metric_filter))) }}
+                  </p>
+                  {{ $symops := $affine.symops }}
+                  {{ if $symops }}
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>{{ partial "field_label.html" (dict "text" "coset" "url" (index $docMap "coset_id")) }} {{ partial "info_dot.html" (dict "general" "Identifier of the affine-normalizer coset (modulo the space group and the continuous origin shifts) that the row represents, from 0 to n_distinct_cosets - 1. Rows with the same id represent the same coset.") }}</th>
+                          <th>{{ partial "field_label.html" (dict "text" "xyz" "url" (index $docMap "affine_normalizer")) }}</th>
+                          <th>compatible systems</th>
+                          <th>P det</th>
+                          <th>P orthogonal</th>
+                          <th>P</th>
+                          <th>p</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {{ range $index, $op := $symops }}
+                          <tr>
+                            <td>{{ add $index 1 }}</td>
+                            <td>{{ partial "value.html" $op.coset_id }}</td>
+                            <td>{{ partial "value.html" $op.xyz }}</td>
+                            <td>{{ partial "value.html" (delimit $op.compatible_systems ", ") }}</td>
+                            <td>{{ partial "value.html" $op.P_det }}</td>
+                            <td>{{ partial "value.html" $op.P_is_orthogonal }}</td>
+                            <td>
+                              {{ if $op.P }}
+                                {{ range $rowIdx, $row := $op.P }}{{ if gt $rowIdx 0 }}; {{ end }}[{{ delimit $row ", " }}]{{ end }}
+                              {{ else }}
+                                —
+                              {{ end }}
+                            </td>
+                            <td>{{ partial "value.html" (delimit $op.p ", ") }}</td>
+                          </tr>
+                        {{ end }}
+                      </tbody>
+                    </table>
+                    <p class="note">Showing all {{ len $symops }} stored nontrivial affine-normalizer coset representatives.</p>
+                  {{ else }}
+                    <p class="note">No discrete affine normalizer operations available.</p>
+                  {{ end }}
+                {{ else }}
+                  <p class="note">No discrete affine normalizer data available.</p>
+                {{ end }}
+              </div>
+
+              {{ if $continuous }}
+                <div class="mapping-box normalizer-inner-box">
+                  <p class="note">
+                    {{ partial "field_label.html" (dict "text" "Continuous normalizer origin shifts" "url" (index $docMap "continuous_normalizer")) }}
+                    {{ partial "info_dot.html" (dict "general" "This is the continuous origin-shift subspace fixed by every space-group linear operation R: R*v = v. It is described by exact fractional-coordinate basis vectors." "context" "Arbitrary real linear combinations are allowed shifts. These vectors do not enumerate any continuous rotational or other linear freedoms of the full normalizer.") }}
+                  </p>
+                  {{ $basis := $continuous.basis_vectors }}
+                  {{ if and $basis (gt (len $basis) 0) }}
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>basis vector</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {{ range $idx, $vec := $basis }}
+                          <tr>
+                            <td>{{ add $idx 1 }}</td>
+                            <td>{{ partial "value.html" (delimit $vec ", ") }}</td>
+                          </tr>
+                        {{ end }}
+                      </tbody>
+                    </table>
+                  {{ else }}
+                    <p class="note">No basis vectors listed for the continuous normalizer operations.</p>
+                  {{ end }}
+                </div>
+              {{ end }}
+            </div>
+          {{ else }}
+            <p class="note">No normalizer data available.</p>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Isomorphic Subgroups"
+            "id" "isomorphic-subgroups"
+            "toggle_key" "k_subgroups"
+            "doc_url" (index $docMap "isomorphic_subgroups")
+            "info_general" "Isomorphic subgroup relations describe embeddings of the same space-group type in commensurate cells, using the same setting on both sides."
+            "info_context" "Dropdown entries are No. N (k), where N is the list number and k = |det(P)| is the subgroup index in this same-setting convention. Entries marked maximal have no subgroup strictly between them and the parent; for isomorphic subgroups this is decided by the lattices, not the index (indices 2, 3, 5 and 7 are always maximal, 6 and 8 never, 4 and 9 sometimes). This is a bounded generated list, not all possible sublattices or origins. Index one, if present, is not a proper subgroup."
+          )
+        }}
+        <div data-section-body="k_subgroups">
+          {{ $commensurator := .Params.cell_commensurator }}
+          {{ if $commensurator }}
+            <div class="mapping-box" data-mapping-box>
+              <div class="mapping-select-wrap">
+                <label class="mapping-select-label" for="commensurator-select">Isomorphic subgroup mapping</label>
+                <select id="commensurator-select" class="mapping-select" data-mapping-select aria-label="Select isomorphic subgroup mapping">
+                  {{ range $idx, $item := $commensurator }}
+                    {{ $panelId := printf "comm-panel-%d" $idx }}
+                    <option
+                      value="{{ $panelId }}"
+                      data-target-id="{{ $panelId }}"
+                      data-is-reference-setting="true"
+                      {{ if eq $idx 0 }}selected{{ end }}
+                    >
+                      No. {{ add $idx 1 }} ({{ partial "value.html" $item.index }}{{ if $item.is_maximal }}, maximal{{ end }})
+                    </option>
+                  {{ end }}
+                </select>
+              </div>
+              {{ range $idx, $item := $commensurator }}
+                {{ $rows := $item.wyckoff_rows }}
+                {{ $targetCentering := $item.centering_translations_xyz }}
+                {{ if and (not $targetCentering) $rows }}
+                  {{ $targetCentering = (index $rows 0).h_centering_translations_xyz }}
+                {{ end }}
+                {{ if not $targetCentering }}
+                  {{ $targetCentering = slice "0,0,0" }}
+                {{ end }}
+                <div
+                  class="mapping-panel"
+                  id="{{ printf "comm-panel-%d" $idx }}"
+                  role="tabpanel"
+                  data-mapping-panel
+                  data-is-reference-setting="true"
+                  {{ if ne $idx 0 }}hidden{{ end }}
+                >
+                  <p class="note">
+                    P={{ partial "value.html" $item.transformation_matrix_text }},
+                    p={{ partial "value.html" $item.origin_shift_text }};
+                    maximal: {{ partial "value.html" $item.is_maximal }}.
+                    {{ partial "info_dot.html" (dict "general" "The subgroup embedding is x_G = P*x_H + p, with column vectors of fractional coordinates. Thus x_H = inverse(P)*(x_G - p)." "context" "P is shown as three rows; its columns are subgroup basis vectors in the parent basis. The per-orbit splitting maps below also select distinct child-orbit representatives.") }}
+                  </p>
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>
+                          G WP
+                          {{ partial "info_dot.html" (dict "general" "G WP refers to the parent-group Wyckoff position before transformation." "context" "Grouped cells indicate repeated parent positions across several mapped rows.") }}
+                        </th>
+                        <th>
+                          H WP
+                          {{ partial "info_dot.html" (dict "general" "H WP refers to the target-group Wyckoff position after transformation." "context" "This value is shown from h_wp or h_wp_display depending on availability.") }}
+                        </th>
+                        <th>
+                          H Orbit mod centerings
+                          <span class="table-header-subline">{{ partial "orbit.html" $targetCentering }}</span>
+                          {{ partial "info_dot.html" (dict "general" "An orbit entry lists representative coordinates generated in the target setting, reduced modulo centering translations when available." "context" "Add each header centering translation to each reduced coordinate, modulo integer cell translations. The orbit parameters are local to H; the branch and affine map specify its relation to the parent.") }}
+                        </th>
+                        <th>
+                          Algebraic Map
+                          {{ partial "info_dot.html" (dict "general" "Each map acts on the actual parent first-orbit coordinate shown under G WP and produces a child coordinate in the enlarged H cell." "context" "Inputs x, y, z are parent coordinates, not independent Wyckoff parameters. Repeated H letters identify distinct child orbits of the same Wyckoff type.") }}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {{ if $rows }}
+                        {{ range $rows }}
+                          {{ $hOrbit := .h_orbit_mod_centering_xyz }}
+                          {{ if not $hOrbit }}{{ $hOrbit = .h_first_orbit_xyz }}{{ end }}
+                          <tr>
+                            {{ $showGroupCell := true }}
+                            {{ if isset . "g_wp_show" }}
+                              {{ $showGroupCell = .g_wp_show }}
+                            {{ end }}
+                            {{ if $showGroupCell }}
+                              {{ $rowspan := 1 }}
+                              {{ if and (isset . "g_wp_rowspan") (gt .g_wp_rowspan 1) }}
+                                {{ $rowspan = .g_wp_rowspan }}
+                              {{ end }}
+                              <td{{ if gt $rowspan 1 }} rowspan="{{ $rowspan }}"{{ end }}>{{ partial "value.html" (default .g_wp .g_wp_display) }}{{ with .g_first_orbit_xyz }}<span class="table-header-subline">({{ . }})</span>{{ end }}</td>
+                            {{ end }}
+                            <td>{{ partial "value.html" (default .h_wp .h_wp_display) }}{{ with .h_first_orbit_xyz }}<span class="table-header-subline">branch: ({{ . }})</span>{{ end }}</td>
+                            <td class="orbit-cell">
+                              {{ if reflect.IsSlice $hOrbit }}
+                                {{ partial "orbit.html" $hOrbit }}
+                              {{ else }}
+                                {{ partial "value.html" $hOrbit }}
+                              {{ end }}
+                            </td>
+                            <td>
+                              {{ if and .affine_xyz (ge (len .affine_xyz) 3) }}
+                                x'={{ index .affine_xyz 0 }}; y'={{ index .affine_xyz 1 }}; z'={{ index .affine_xyz 2 }}
+                              {{ else }}
+                                —
+                              {{ end }}
+                            </td>
+                          </tr>
+                        {{ end }}
+                      {{ else }}
+                        <tr><td colspan="4">No Wyckoff splitting data available.</td></tr>
+                      {{ end }}
+                    </tbody>
+                  </table>
+                </div>
+              {{ end }}
+              <p class="note">Showing all {{ len $commensurator }} isomorphic subgroup mappings.</p>
+            </div>
+          {{ else }}
+            <p class="note">No isomorphic subgroup data available.</p>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide" data-hide-when-settings="ita">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Setting Transformations"
+            "id" "setting-transformations"
+            "toggle_key" "setting_transforms"
+            "doc_url" (index $docMap "hall_to_it_std_transform")
+            "info_general" "The exact change of basis and origin shift that takes fractional coordinates in the current Hall setting to a selected sibling setting of the same space-group number."
+            "info_context" "Pick a sibling setting to see the transform. It is composed via the IT-standard setting from the hall_to_it_std_transform field; equivalent descriptions related by a normalizer operation are not enumerated here."
+          )
+        }}
+        <div data-section-body="setting_transforms">
+          {{ $settingTransforms := .Params.setting_transforms }}
+          {{ if $settingTransforms }}
+            <div class="mapping-box" data-mapping-box>
+              <div class="mapping-select-wrap">
+                <label class="mapping-select-label" for="setting-transform-select">Target setting</label>
+                <select id="setting-transform-select" class="mapping-select" data-mapping-select aria-label="Select target setting">
+                  {{ range $idx, $item := $settingTransforms }}
+                    {{ $panelId := printf "setting-transform-panel-%d" $idx }}
+                    {{ $label := default $item.hall_key (default $item.setting $item.hall_unicode) }}
+                    {{ with $item.label_override }}{{ $label = . }}{{ end }}
+                    <option
+                      value="{{ $panelId }}"
+                      data-target-id="{{ $panelId }}"
+                      data-is-reference-setting="true"
+                      {{ if eq $idx 0 }}selected{{ end }}
+                    >
+                      {{ $label }}{{ if $item.is_reference_setting }}  (ITA){{ end }}
+                    </option>
+                  {{ end }}
+                </select>
+              </div>
+              {{ range $idx, $item := $settingTransforms }}
+                <div
+                  class="mapping-panel"
+                  id="{{ printf "setting-transform-panel-%d" $idx }}"
+                  role="tabpanel"
+                  data-mapping-panel
+                  data-is-reference-setting="true"
+                  {{ if ne $idx 0 }}hidden{{ end }}
+                >
+                  <p class="note">
+                    Target setting:
+                    <span>
+                      {{ if $item.hall_html }}
+                        <span>{{ $item.hall_html | safeHTML }}</span>
+                      {{ else if $item.hall_latex }}
+                        <span class="math-content">\({{ $item.hall_latex }}\)</span>
+                      {{ else }}
+                        <span>{{ partial "value.html" (default $item.hall_unicode $item.hall_key) }}</span>
+                      {{ end }}
+                    </span>
+                    {{ with $item.setting }}<span class="table-aliases-muted"> ({{ . }})</span>{{ end }}
+                    <a
+                      class="mapping-tab-external-link"
+                      href="{{ printf "hm/%s/" $item.page_key | relURL }}"
+                      aria-label="Open target spacegroup page"
+                      title="Open spacegroup page"
+                    >
+                      <img class="mapping-tab-external-icon" src="{{ "icons/Hicon_Pack_1/external-link.svg" | relURL }}" alt="" aria-hidden="true" />
+                    </a>
+                  </p>
+                  <p class="note">
+                    P={{ partial "value.html" $item.transformation_matrix_text }},
+                    p={{ partial "value.html" $item.origin_shift_text }}
+                    {{ partial "info_dot.html" (dict "general" "An affine transformation uses a 3x3 matrix P and shift vector p; a point with fractional coordinates x in the current setting has coordinates P*x + p in the target setting." "context" "Matrix rows and the shift vector are exact rational values.") }}
+                  </p>
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Component</th>
+                        <th>
+                          Algebraic Map
+                          {{ partial "info_dot.html" (dict "general" "Coordinate substitutions giving the target-setting coordinates in terms of the current-setting coordinates x, y, z." "context" "Derived from the matrix P and shift p shown above.") }}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {{ $axes := slice "x'" "y'" "z'" }}
+                      {{ range $axisIdx, $axisLabel := $axes }}
+                        <tr>
+                          <td>{{ $axisLabel }}</td>
+                          <td>
+                            {{ if and $item.algebraic_xyz (gt (len $item.algebraic_xyz) $axisIdx) }}
+                              {{ index $item.algebraic_xyz $axisIdx }}
+                            {{ else }}
+                              —
+                            {{ end }}
+                          </td>
+                        </tr>
+                      {{ end }}
+                    </tbody>
+                  </table>
+                </div>
+              {{ end }}
+              <p class="note">Showing transforms to all {{ len $settingTransforms }} sibling setting{{ if ne (len $settingTransforms) 1 }}s{{ end }}.</p>
+            </div>
+          {{ else }}
+            <p class="note">No sibling settings of the same space-group number.</p>
+          {{ end }}
+        </div>
+      </article>
+
+      <article class="detail-card panel section-wide">
+        {{
+          partial "section_heading.html" (dict
+            "title" "Harker Planes"
+            "id" "harker-planes"
+            "toggle_key" "harker"
+            "doc_url" (index $docMap "harker_planes")
+            "info_general" "Harker planes are the planes in a Patterson map onto which symmetry-related interatomic vectors accumulate."
+            "info_context" "Each row gives a parametrized Patterson-vector locus, a point p on it, and a normal n in the direct-lattice basis. With the cell metric g its equation is nᵀg(u-p) = 0; the fractional-coordinate normal is not a reciprocal-space Miller-index covector."
+          )
+        }}
+        <div data-section-body="harker">
+          <div class="mapping-box">
+            {{ $harker := .Params.harker_planes }}
+            {{ if $harker }}
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>algebraic</th>
+                    <th>normal</th>
+                    <th>point</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{ range $idx, $plane := $harker }}
+                    <tr>
+                      <td>{{ add $idx 1 }}</td>
+                      <td>{{ partial "value.html" $plane.algebraic }}</td>
+                      <td>{{ partial "value.html" (delimit $plane.normal ", ") }}</td>
+                      <td>{{ partial "value.html" (delimit $plane.point ", ") }}</td>
+                    </tr>
+                  {{ end }}
+                </tbody>
+              </table>
+              <p class="note">Showing all {{ len $harker }} Harker plane{{ if ne (len $harker) 1 }}s{{ end }}.</p>
+            {{ else }}
+              <p class="note">No Harker planes for this setting.</p>
+            {{ end }}
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+{{ end }}

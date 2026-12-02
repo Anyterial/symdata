@@ -4,3 +4,4 @@ title = "Spacegroup Data Explorer"
 
 [permalinks]
 hall = "/hall/:slug/"
+hm = "/hm/:slug/"

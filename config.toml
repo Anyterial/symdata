@@ -5,3 +5,4 @@ disableKinds = ["taxonomy", "term"]
 
 [permalinks]
 hall = "/hall/:slug/"
+hm = "/hm/:slug/"

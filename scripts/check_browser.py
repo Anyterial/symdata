@@ -22,12 +22,17 @@ def main():
         expect(page.locator('tr.sg-row')).to_have_count(230)
         expect(page.locator('#table-body [data-symbol-ascii], #table-body .symbol-copy')).to_have_count(0)
         page.locator('#settings-toggle-index').click()
-        expect(page.locator('tr.sg-row')).to_have_count(527)
+        # One row per H-M entry: the three #68 Hall settings with two labels have two rows each.
+        expect(page.locator('tr.sg-row')).to_have_count(530)
         page.locator('#search-input').fill('68:1ba-c')
         expect(page.locator('tr.sg-row')).to_have_count(1)
         page.locator('tr.sg-row').click()
+        expect(page).to_have_url(re.compile(r'/hm/Cccb:1/'))
         hall_select = page.locator('select[aria-label="Select Hall symbol"]')
         expect(hall_select.locator('option')).to_have_count(527)
+        hm_select = page.locator('select[aria-label="Select HM symbol"]')
+        assert hm_select.evaluate("(s) => s.selectedOptions[0].dataset.pageKey === 'Cccb:1'")
+        expect(page.locator('[data-section-body="details"]')).to_contain_text('C c c a:1 (68:1): c → d, d → c, e → f, f → e')
         assert hall_select.evaluate('(s) => s.dataset.selected === s.selectedOptions[0].dataset.matchValue')
         # Both equivalent #68 n:c codes must remain selectable.
         expect(page.locator('select[data-secondary-select] option')).to_have_count(530)
@@ -91,7 +96,7 @@ def main():
         expect(page.locator('[data-section-body="symops"]')).to_be_hidden()
         assert page.url.endswith('#wyckoff-positions')
         page.locator('[data-settings-toggle]').click()
-        expect(page).to_have_url(re.compile(r'/hall/r_3/\?settings=ita'))
+        expect(page).to_have_url(re.compile(r'/hm/R3:h/\?settings=ita'))
         expect(hall_select.locator('option')).to_have_count(230)
         assert hall_select.evaluate('(s) => s.dataset.selected === s.selectedOptions[0].dataset.matchValue')
 
@@ -121,6 +126,13 @@ def main():
         expect(page.locator('.symbol-copy')).to_have_count(6)
         expect(page.locator('[data-section-body="identity"] .metric .symbol-copy')).to_have_count(6)
 
+        # The Hall symbol of a #68 setting with two labels leads to a page listing both.
+        page.goto(base + '/hall/c_2_2_-1ac/')
+        labels = page.locator('[data-table="setting-labels"] tbody a')
+        expect(labels).to_have_count(2)
+        labels.nth(1).click()
+        expect(page).to_have_url(re.compile(r'/hm/Cccb:1/'))
+
         page.goto(base + '/pointgroup/')
         expect(page.locator('tr.sg-row')).to_have_count(32)
         expect(page.locator('#table-body [data-symbol-ascii], #table-body .symbol-copy')).to_have_count(0)
@@ -146,7 +158,7 @@ def main():
         # Exercise the raw-dataset fallback as well as the lightweight indices.
         page.route('**/data/*_index.json.gz', lambda route: route.fulfill(status=404, body='Unavailable'))
         page.goto(base + '/?settings=all')
-        expect(page.locator('tr.sg-row')).to_have_count(527, timeout=30000)
+        expect(page.locator('tr.sg-row')).to_have_count(530, timeout=30000)
         expect(page.locator('#table-body [data-symbol-ascii], #table-body .symbol-copy')).to_have_count(0)
         page.locator('#search-input').fill('68:1ba-c')
         expect(page.locator('tr.sg-row')).to_have_count(1)
@@ -154,7 +166,7 @@ def main():
         expect(page.locator('tr.sg-row')).to_have_count(32, timeout=30000)
         assert not errors, errors
         browser.close()
-    print('Firefox checks passed: indices, fallback loading, aliases, setting modes, subgroup tabs, character tables, ASCII clipboard copying/selection, themes, and section/query state.')
+    print('Firefox checks passed: indices, fallback loading, aliases, H-M entry and Hall pages, setting modes, subgroup tabs, character tables, ASCII clipboard copying/selection, themes, and section/query state.')
 
 
 if __name__ == '__main__':

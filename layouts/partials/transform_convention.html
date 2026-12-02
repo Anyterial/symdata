@@ -1,0 +1,11 @@
+{{- /* Readable name of a transform_convention value (the raw value when unknown). */ -}}
+{{- $labels := dict
+  "identity" "Identity (standard)"
+  "ita_axis_permutation" "Axis permutation (ITA)"
+  "ita_origin_shift" "Origin shift (ITA)"
+  "ita_origin_shift_and_axis_permutation" "Origin shift + axis permutation (ITA)"
+  "cctbx" "cctbx change of basis"
+-}}
+{{- $value := . -}}
+{{- with $value }}{{ $value = default . (index $labels .) }}{{ end -}}
+{{- partial "value.html" $value -}}
