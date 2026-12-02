@@ -172,6 +172,12 @@ const markupField = (row, base, kind) => {
   return null;
 };
 
+// The pre-e-glide symbol `${base}_old` (or one of its renderings) of a raw record, as a one-element list.
+const oldSymbol = (row, base, kind) => {
+  const value = kind ? (row[`${base}_old_markup`] || {})[kind] : row[`${base}_old`];
+  return value === null || value === undefined || (typeof value === "string" && value.trim() === "") ? null : [value];
+};
+
 const aliasesMarkupField = (row, base, kind) => {
   const direct = row[`${base}_aliases_${kind}`];
   if (direct !== null && direct !== undefined) {
@@ -207,10 +213,11 @@ const normalizeRow = (row) => {
   normalized.hm_entry_unicode = firstNonEmpty(markupField(row, "hm_entry", "unicode"), row.hm_entry_unicode, normalized.hm_entry);
 
   normalized.hm_short = firstNonEmpty(row.hm_short, row.short_hm_symbol);
-  normalized.hm_short_aliases = firstNonEmpty(row.hm_short_aliases, row.short_hm_symbol_aliases);
-  normalized.hm_short_aliases_latex = firstNonEmpty(aliasesMarkupField(row, "hm_short", "latex"), row.hm_short_aliases_latex, row.short_hm_symbol_aliases_latex);
-  normalized.hm_short_aliases_html = firstNonEmpty(aliasesMarkupField(row, "hm_short", "html"), row.hm_short_aliases_html);
-  normalized.hm_short_aliases_unicode = firstNonEmpty(aliasesMarkupField(row, "hm_short", "unicode"), row.hm_short_aliases_unicode, row.hm_short_aliases, row.short_hm_symbol_aliases);
+  // The pre-e-glide symbol of the label: from the page index (hm_short_aliases*) or a raw record (hm_short_old).
+  normalized.hm_short_aliases = firstNonEmpty(row.hm_short_aliases, oldSymbol(row, "hm_short"), row.short_hm_symbol_aliases);
+  normalized.hm_short_aliases_latex = firstNonEmpty(row.hm_short_aliases_latex, oldSymbol(row, "hm_short", "latex"), row.short_hm_symbol_aliases_latex);
+  normalized.hm_short_aliases_html = firstNonEmpty(row.hm_short_aliases_html, oldSymbol(row, "hm_short", "html"));
+  normalized.hm_short_aliases_unicode = firstNonEmpty(row.hm_short_aliases_unicode, oldSymbol(row, "hm_short", "unicode"), normalized.hm_short_aliases);
   normalized.hm_short_html = firstNonEmpty(markupField(row, "hm_short", "html"), row.hm_short_html, row.hm_short);
   normalized.hm_short_latex = firstNonEmpty(markupField(row, "hm_short", "latex"), row.hm_short_latex, row.short_hm_symbol_latex, row.hm_short);
   normalized.hm_short_unicode = firstNonEmpty(markupField(row, "hm_short", "unicode"), row.hm_short_unicode, row.short_hm_symbol_unicode, row.hm_short);
@@ -226,10 +233,10 @@ const normalizeRow = (row) => {
   normalized.hm_extended_unicode = firstNonEmpty(markupField(row, "hm_extended", "unicode"), row.hm_extended_unicode, row.hm_extended);
 
   normalized.hm_universal = firstNonEmpty(row.hm_universal, row.hm_cctbx_universal, row.universal_hm);
-  normalized.hm_universal_aliases = firstNonEmpty(row.hm_universal_aliases);
-  normalized.hm_universal_aliases_latex = firstNonEmpty(row.hm_universal_aliases_latex, row.hm_universal_aliases);
-  normalized.hm_universal_aliases_html = firstNonEmpty(row.hm_universal_aliases_html);
-  normalized.hm_universal_aliases_unicode = firstNonEmpty(row.hm_universal_aliases_unicode, row.hm_universal_aliases);
+  normalized.hm_universal_aliases = firstNonEmpty(row.hm_universal_aliases, oldSymbol(row, "hm_extended"));
+  normalized.hm_universal_aliases_latex = firstNonEmpty(row.hm_universal_aliases_latex, oldSymbol(row, "hm_extended", "latex"), normalized.hm_universal_aliases);
+  normalized.hm_universal_aliases_html = firstNonEmpty(row.hm_universal_aliases_html, oldSymbol(row, "hm_extended", "html"));
+  normalized.hm_universal_aliases_unicode = firstNonEmpty(row.hm_universal_aliases_unicode, oldSymbol(row, "hm_extended", "unicode"), normalized.hm_universal_aliases);
   normalized.hm_universal_html = firstNonEmpty(row.hm_universal_html, row.hm_universal);
   normalized.hm_universal_latex = firstNonEmpty(row.hm_universal_latex, row.universal_hm_latex, row.hm_universal);
   normalized.hm_universal_unicode = firstNonEmpty(row.hm_universal_unicode, row.universal_hm_unicode, row.hm_universal);

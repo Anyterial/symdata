@@ -143,6 +143,12 @@ def _markup(entry: Dict[str, Any], field: str, kind: str) -> Any:
     return None
 
 
+def _old_symbol(entry: Dict[str, Any], field: str, kind: str | None = None) -> List[Any] | None:
+    """The pre-e-glide symbol ``{field}_old`` (or one rendering of it) of a record, as a one-element list."""
+    value = entry.get(f"{field}_old") if kind is None else (entry.get(f"{field}_old_markup") or {}).get(kind)
+    return None if value is None or (isinstance(value, str) and not value.strip()) else [value]
+
+
 def _aliases_markup(entry: Dict[str, Any], field: str, kind: str) -> Any:
     direct = entry.get(f"{field}_aliases_{kind}")
     if direct is not None:
@@ -409,10 +415,11 @@ def _normalize_entry(hall_key: str, raw_entry: Any) -> Dict[str, Any]:
 
     hm_universal_source = _first_non_empty(entry.get("hm_universal"), entry.get("hm_cctbx_universal"))
     hm_short = _first_non_empty(entry.get("hm_short"), entry.get("hm_full"), entry.get("hm_extended"), hm_universal_source)
-    hm_short_aliases = _first_non_empty(entry.get("hm_short_aliases"))
-    hm_short_aliases_latex = _first_non_empty(_aliases_markup(entry, "hm_short", "latex"), entry.get("hm_short_aliases_latex"), entry.get("hm_short_nonstd_aliases_latex"))
-    hm_short_aliases_html = _first_non_empty(_aliases_markup(entry, "hm_short", "html"), entry.get("hm_short_aliases_html"), entry.get("hm_short_nonstd_aliases_html"))
-    hm_short_aliases_unicode = _first_non_empty(_aliases_markup(entry, "hm_short", "unicode"), entry.get("hm_short_aliases_unicode"), hm_short_aliases)
+    # The page shows the pre-e-glide symbol of the label, if any, next to the current one.
+    hm_short_aliases = _old_symbol(entry, "hm_short")
+    hm_short_aliases_latex = _old_symbol(entry, "hm_short", "latex")
+    hm_short_aliases_html = _old_symbol(entry, "hm_short", "html")
+    hm_short_aliases_unicode = _first_non_empty(_old_symbol(entry, "hm_short", "unicode"), hm_short_aliases)
     hm_short_latex = _first_non_empty(_markup(entry, "hm_short", "latex"), entry.get("hm_short_latex"), entry.get("hm_short_nonstd_latex"), _markup(entry, "hm_short_std", "latex"))
     hm_short_html = _first_non_empty(_markup(entry, "hm_short", "html"), entry.get("hm_short_html"), entry.get("hm_short_nonstd_html"), _markup(entry, "hm_short_std", "html"), hm_short)
     hm_short_unicode = _first_non_empty(_markup(entry, "hm_short", "unicode"), entry.get("hm_short_unicode"), hm_short)
@@ -428,10 +435,10 @@ def _normalize_entry(hall_key: str, raw_entry: Any) -> Dict[str, Any]:
     hm_extended_unicode = _first_non_empty(_markup(entry, "hm_extended", "unicode"), entry.get("hm_extended_unicode"), hm_full_unicode, hm_extended)
 
     hm_universal = _first_non_empty(hm_universal_source, hm_extended)
-    hm_universal_aliases = _first_non_empty(entry.get("hm_universal_aliases"), entry.get("hm_extended_aliases"))
-    hm_universal_aliases_latex = _first_non_empty(entry.get("hm_universal_aliases_latex"), _aliases_markup(entry, "hm_extended", "latex"), entry.get("hm_extended_aliases_latex"))
-    hm_universal_aliases_html = _first_non_empty(entry.get("hm_universal_aliases_html"), _aliases_markup(entry, "hm_extended", "html"), entry.get("hm_extended_aliases_html"))
-    hm_universal_aliases_unicode = _first_non_empty(entry.get("hm_universal_aliases_unicode"), _aliases_markup(entry, "hm_extended", "unicode"), hm_universal_aliases)
+    hm_universal_aliases = _first_non_empty(entry.get("hm_universal_aliases"), _old_symbol(entry, "hm_extended"))
+    hm_universal_aliases_latex = _first_non_empty(entry.get("hm_universal_aliases_latex"), _old_symbol(entry, "hm_extended", "latex"))
+    hm_universal_aliases_html = _first_non_empty(entry.get("hm_universal_aliases_html"), _old_symbol(entry, "hm_extended", "html"))
+    hm_universal_aliases_unicode = _first_non_empty(entry.get("hm_universal_aliases_unicode"), _old_symbol(entry, "hm_extended", "unicode"), hm_universal_aliases)
     hm_universal_latex = _first_non_empty(entry.get("hm_universal_latex"))
     hm_universal_html = _first_non_empty(entry.get("hm_universal_html"), hm_universal)
     hm_universal_unicode = _first_non_empty(entry.get("hm_universal_unicode"), hm_universal)
