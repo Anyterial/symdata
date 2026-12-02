@@ -78,7 +78,9 @@ def main():
     basics = read_data('symmetry_basics.json.gz')
     transforms = read_data('transformations_hm_entry.json.gz')['data']['transformations_per_hm_entry']
     entries = {row['hall_entry']: row for row in basics['data']['spacegroups']}
-    std_maps = {row['hall_entry']: row['hall_to_it_std_transform']['affine_transformation'] for row in transforms}
+    # A Hall setting with two H-M labels has one transform per label; pages use the setting's own label.
+    std_maps = {row['hall_entry']: row['hall_to_it_std_transform']['affine_transformation'] for row in transforms
+                if row['hm_entry'] == entries[row['hall_entry']]['hm_entry']}
     transform_rows = {row['hall_entry']: row for row in reversed(transforms)}
     expected = Counter()
     seen = set()

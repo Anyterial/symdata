@@ -904,18 +904,24 @@ def load_cell_commensurator_data() -> Dict[str, Dict[str, Any]]:
     return result
 
 
-def load_std_setting_transform_data() -> Dict[str, Dict[str, Any]]:
+def load_std_setting_transform_data(data: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """Hall-entry keyed exact transforms to the IT-standard Hall setting.
 
     Reads ``hall_to_it_std_transform`` whose embedded affine map follows the
     convention ``x_setting = matrix * x_std + vector`` (standard -> setting).
+    A Hall setting with two H-M labels (three space group 68 settings) has one
+    row per label, each with the transform that belongs to that label; the
+    page uses the row of the setting's own ``hm_entry`` from ``data``.
     """
     transformations = _load_transformations_payload()
     result: Dict[str, Dict[str, Any]] = {}
     for row in _unwrap_data_list(transformations, "transformations_per_hm_entry"):
         hall_key = str(row.get("hall_entry") or "").strip()
         payload = row.get("hall_to_it_std_transform")
-        if not hall_key or not isinstance(payload, dict) or hall_key in result:
+        if not hall_key or not isinstance(payload, dict):
+            continue
+        primary_label = (data.get(hall_key) or {}).get("hm_entry")
+        if hall_key in result and row.get("hm_entry") != primary_label:
             continue
         affine = payload.get("affine_transformation")
         if not isinstance(affine, dict):
@@ -1942,7 +1948,7 @@ def main() -> None:
     related_settings = build_related_settings(index_rows)
     _log(f"Built related settings map ({len(related_settings)} keys)")
     aliases_by_hall = build_alias_map(symmetry_basics_payload)
-    std_setting_transform_data = load_std_setting_transform_data()
+    std_setting_transform_data = load_std_setting_transform_data(data)
     _log(f"Loaded IT-standard setting transforms for {len(std_setting_transform_data)} Hall entries")
     setting_transforms = build_setting_transforms(related_settings, std_setting_transform_data)
     _log(f"Built sibling-setting transform map ({len(setting_transforms)} keys)")
