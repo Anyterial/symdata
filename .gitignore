@@ -13,6 +13,7 @@ static/data/pointgroup_index.json
 static/data/pointgroup_index.json.gz
 static/data/spacegroup_index.json
 static/data/spacegroup_index.json.gz
+/data/dataset_provenance.json
 
 # Executable may be added to repository
 hugo.exe

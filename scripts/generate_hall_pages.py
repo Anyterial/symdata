@@ -15,6 +15,7 @@ TRANSFORMATIONS_HM_ENTRY_PATH = DATA_ROOT / "transformations_hm_entry.json"
 CONTENT_ROOT = HUGO_ROOT / "content"
 HALL_ROOT = CONTENT_ROOT / "hall"
 POINTGROUP_ROOT = CONTENT_ROOT / "pointgroup"
+HUGO_DATA_ROOT = HUGO_ROOT / "data"
 
 INDEX_FIELDS = [
     "hall_key",
@@ -930,6 +931,7 @@ def load_std_setting_transform_data(data: Dict[str, Dict[str, Any]]) -> Dict[str
             "matrix": affine.get("matrix"),
             "vector": affine.get("vector"),
             "to_hall_entry": _first_non_empty(payload.get("to_hall_entry"), payload.get("to_hall")),
+            "transform_convention": payload.get("transform_convention"),
         }
     if not result:
         _log("hall_to_it_std_transform data not found; Setting Transformations section will be empty")
@@ -1115,6 +1117,9 @@ def _mapping_with_target_metadata(
         "index": mapping.get("index"),
         "subgroup_type": mapping.get("subgroup_type"),
         "k_subtype": mapping.get("k_subtype"),
+        "conjugacy_class": mapping.get("conjugacy_class"),
+        "n_conjugacy_classes": mapping.get("n_conjugacy_classes"),
+        "n_conjugate_subgroups": mapping.get("n_conjugate_subgroups"),
         "transformation_matrix": mapping.get("transformation_matrix"),
         "origin_shift": mapping.get("origin_shift"),
         "transformation_matrix_text": "; ".join(_format_vector_text(row) for row in mapping.get("transformation_matrix") or []),
@@ -1549,6 +1554,7 @@ def _build_cell_commensurator_items(raw_items: Any, source_entry: Dict[str, Any]
         items.append(
             {
                 "index": index,
+                "is_maximal": raw.get("is_maximal"),
                 "transformation_matrix": matrix_rows,
                 "origin_shift": shift_values,
                 "transformation_matrix_text": "; ".join(_format_vector_text(row) for row in matrix_rows) if matrix_rows else None,
@@ -1587,6 +1593,11 @@ def build_group_mappings(
             continue
         for h_hall, raw_mapping in targets.items():
             candidates = raw_mapping if isinstance(raw_mapping, list) else [raw_mapping]
+            # Conjugacy classes are numbered per relation (G, H, index).
+            classes_per_index: Dict[Any, set] = {}
+            for mapping in candidates:
+                if isinstance(mapping, dict) and mapping.get("conjugacy_class") is not None:
+                    classes_per_index.setdefault(mapping.get("index"), set()).add(mapping["conjugacy_class"])
             for mapping in candidates:
                 if not isinstance(mapping, dict):
                     continue
@@ -1600,6 +1611,9 @@ def build_group_mappings(
                     "index": index,
                     "subgroup_type": mapping.get("subgroup_type"),
                     "k_subtype": mapping.get("k_subtype"),
+                    "conjugacy_class": mapping.get("conjugacy_class"),
+                    "n_conjugacy_classes": len(classes_per_index.get(mapping.get("index"), ())) or None,
+                    "n_conjugate_subgroups": mapping.get("n_conjugate_subgroups"),
                     "transformation_matrix": mapping.get("transformation_matrix"),
                     "origin_shift": mapping.get("origin_shift"),
                     "wyckoff_rows": _build_wyckoff_rows(
@@ -1693,6 +1707,24 @@ def build_group_mappings(
         maximal_subgroup_mappings,
         minimal_supergroup_mappings,
     )
+
+
+def write_dataset_provenance(payload: Any) -> None:
+    """Write the software provenance of the datasets for the page footer."""
+    attributed = payload.get("prov:wasAttributedTo") if isinstance(payload, dict) else None
+    generated = payload.get("prov:wasGeneratedBy") if isinstance(payload, dict) else None
+    attributed = attributed if isinstance(attributed, dict) else {}
+    generated = generated if isinstance(generated, dict) else {}
+    provenance = {
+        "name": attributed.get("name"),
+        "url": attributed.get("@id"),
+        "version": attributed.get("version"),
+        "commit": attributed.get("softwareVersion"),
+        "requirements": attributed.get("schema:softwareRequirements"),
+        "generated_at": generated.get("prov:endedAtTime"),
+    }
+    HUGO_DATA_ROOT.mkdir(parents=True, exist_ok=True)
+    (HUGO_DATA_ROOT / "dataset_provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
 
 
 def write_index_data(index_rows: List[Dict[str, Any]]) -> None:
@@ -1950,6 +1982,9 @@ def main() -> None:
     aliases_by_hall = build_alias_map(symmetry_basics_payload)
     std_setting_transform_data = load_std_setting_transform_data(data)
     _log(f"Loaded IT-standard setting transforms for {len(std_setting_transform_data)} Hall entries")
+    for hall_key, std_transform in std_setting_transform_data.items():
+        if hall_key in data:
+            data[hall_key]["transform_convention"] = std_transform.get("transform_convention")
     setting_transforms = build_setting_transforms(related_settings, std_setting_transform_data)
     _log(f"Built sibling-setting transform map ({len(setting_transforms)} keys)")
     (
@@ -1958,6 +1993,7 @@ def main() -> None:
     ) = build_group_mappings(data, barnighausen)
     _log("Built subgroup/supergroup relation maps")
 
+    write_dataset_provenance(symmetry_basics_payload)
     write_index_content(index_rows)
     write_index_data(index_rows)
     write_pointgroup_index_content()

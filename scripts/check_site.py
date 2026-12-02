@@ -60,9 +60,9 @@ def read_data(name):
         return json.load(stream)
 
 
-def embedding_key(g, h, index, matrix, shift):
-    """Identify an embedding without discarding its index or origin."""
-    return (g, h, index, tuple(tuple(row) for row in matrix), tuple(shift))
+def embedding_key(g, h, index, matrix, shift, conjugacy_class, n_conjugate_subgroups):
+    """Identify an embedding without discarding its index, origin or conjugacy class."""
+    return (g, h, index, tuple(tuple(row) for row in matrix), tuple(shift), conjugacy_class, n_conjugate_subgroups)
 
 
 def apply(matrix, shift, point):
@@ -79,8 +79,8 @@ def main():
     transforms = read_data('transformations_hm_entry.json.gz')['data']['transformations_per_hm_entry']
     entries = {row['hall_entry']: row for row in basics['data']['spacegroups']}
     # A Hall setting with two H-M labels has one transform per label; pages use the setting's own label.
-    std_maps = {row['hall_entry']: row['hall_to_it_std_transform']['affine_transformation'] for row in transforms
-                if row['hm_entry'] == entries[row['hall_entry']]['hm_entry']}
+    own_rows = {row['hall_entry']: row for row in transforms if row['hm_entry'] == entries[row['hall_entry']]['hm_entry']}
+    std_maps = {hall: row['hall_to_it_std_transform']['affine_transformation'] for hall, row in own_rows.items()}
     transform_rows = {row['hall_entry']: row for row in reversed(transforms)}
     expected = Counter()
     seen = set()
@@ -97,7 +97,8 @@ def main():
                     continue
                 seen.add(signature)
                 affine = transform['affine_transformation']
-                expected[embedding_key(g, h, transform['index'], affine['matrix'], affine['vector'])] += 1
+                expected[embedding_key(g, h, transform['index'], affine['matrix'], affine['vector'],
+                                       transform['conjugacy_class'], transform['n_conjugate_subgroups'])] += 1
 
     outgoing, incoming = Counter(), Counter()
     links = set()
@@ -111,10 +112,16 @@ def main():
         for actual, raw in zip(page['symops_mod_centering'], source['symops_mod_centering']):
             assert actual['xyz'] == raw['affine_transformation']['xyz']
         assert page['field_doc_urls']['symops'].endswith('/spacegroups/symops')
+        assert page['transform_convention'] == own_rows[hall]['hall_to_it_std_transform']['transform_convention']
+        assert page.get('setting_alias_wyckoff_letters') == source.get('setting_alias_wyckoff_letters')
+        isomorphic = own_rows[hall]['isomorphic_subgroups']['items']
+        assert sorted(item['is_maximal'] for item in page['cell_commensurator']) == sorted(item['is_maximal'] for item in isomorphic)
         for field, counter, forward in (('maximal_subgroup_mappings', outgoing, True), ('minimal_supergroup_mappings', incoming, False)):
             for mapping in page[field]:
                 g, h = (hall, mapping['hall_key']) if forward else (mapping['hall_key'], hall)
-                counter[embedding_key(g, h, mapping['index'], mapping['transformation_matrix'], mapping['origin_shift'])] += 1
+                counter[embedding_key(g, h, mapping['index'], mapping['transformation_matrix'], mapping['origin_shift'],
+                                      mapping['conjugacy_class'], mapping['n_conjugate_subgroups'])] += 1
+                assert 1 <= mapping['conjugacy_class'] <= mapping['n_conjugacy_classes']
                 parent_branches = {wp['letter']: wp['first_orbit'] for wp in entries[g]['wyckoff']}
                 for split in mapping['wyckoff_rows']:
                     assert split['g_first_orbit_xyz'] == parent_branches[split['g_wp']]
@@ -146,8 +153,9 @@ def main():
             assert actual[6] == ', '.join(op['origin_shift'])
             assert actual[9] == ', '.join(op['affine_transformation']['vector'])
         for actual, op in zip(normalizer_rows[len(euclidean):], affine):
-            assert actual[1] == op['affine_transformation']['xyz']
-            assert actual[4] == ('Yes' if op['affine_transformation']['is_orthogonal'] else 'No')
+            assert actual[1] == str(op['coset_id'])
+            assert actual[2] == op['affine_transformation']['xyz']
+            assert actual[5] == ('Yes' if op['affine_transformation']['is_orthogonal'] else 'No')
         assert len(normalizer_rows) == len(euclidean) + len(affine) + len(normalizers['continuous_normalizer']['basis_vectors'])
 
     assert outgoing == expected, f'Outgoing embeddings differ: missing {expected - outgoing}, extra {outgoing - expected}'

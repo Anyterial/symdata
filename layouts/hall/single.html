@@ -426,6 +426,27 @@
               </label>
               <strong>{{ partial "value.html" .Params.crystal_system }}</strong>
             </div>
+            <div class="metric">
+              <label>
+                {{ partial "field_label.html" (dict "text" "Transform convention" "url" (index $docMap "transform_convention")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "The rule that fixed the published transform x_setting = P*x_std + p from the IT-standard setting to this setting. That transform is defined only up to a normalizer element, which can permute Wyckoff letters; the Wyckoff letters of every setting are carried through this same choice."
+                    "context" "Identity: this is the standard setting. Axis permutation: an orthorhombic setting, transformed by the signed axis permutation of its setting code. Origin shift: origin choice 1, shifted to the inversion centre so that the Wyckoff letters agree with ITA (with an axis permutation for permuted orthorhombic settings). cctbx: the remaining settings (monoclinic cell choices and unique axes, rhombohedral axes), using the cctbx change of basis."
+                  )
+                }}
+              </label>
+              {{ $conventionLabels := dict
+                "identity" "Identity (standard)"
+                "ita_axis_permutation" "Axis permutation (ITA)"
+                "ita_origin_shift" "Origin shift (ITA)"
+                "ita_origin_shift_and_axis_permutation" "Origin shift + axis permutation (ITA)"
+                "cctbx" "cctbx change of basis"
+              }}
+              {{ $convention := .Params.transform_convention }}
+              {{ with $convention }}{{ $convention = default . (index $conventionLabels .) }}{{ end }}
+              <strong>{{ partial "value.html" $convention }}</strong>
+            </div>
           </div>
         </div>
       </article>
@@ -613,6 +634,50 @@
                 &mdash;
               {{ end }}
             </p>
+            {{ $euclideanNormalizer := .Params.euclidian_normalizer }}
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Index in the Euclidean normalizer" "url" (index $docMap "index_in_normalizer")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The number of cosets of the space group in its listed Euclidean normalizer, modulo the continuous origin shifts, the trivial coset included. Each nontrivial coset maps the group onto itself while giving a different but equivalent description, for example with another origin."
+                  "context" "It equals the number of Euclidean normalizer operations divided by the space-group symop count, e.g. 2 for Fm-3m and 8 for P-1."
+                )
+              }}:
+              {{ with $euclideanNormalizer }}{{ partial "value.html" .index_in_normalizer }}{{ else }}&mdash;{{ end }}
+            </p>
+            <p class="note">
+              {{ partial "field_label.html" (dict "text" "Euclidean normalizer translations" "url" (index $docMap "normalizer_translations")) }}
+              {{
+                partial "info_dot.html" (dict
+                  "general" "The pure translations of the listed Euclidean normalizer, modulo integer and continuous translations: the centering translations of the space group together with its discrete permissible origin shifts."
+                  "context" "The counts in parentheses give the number of these translations and how many of them are centering translations of the space group itself."
+                )
+              }}:
+              {{ with $euclideanNormalizer }}
+                {{ with .normalizer_translations }}{{ range $idx, $vec := . }}{{ if gt $idx 0 }}; {{ end }}({{ delimit $vec "," }}){{ end }}{{ else }}&mdash;{{ end }}
+                ({{ partial "value.html" .n_centering_translations }} in total, {{ partial "value.html" .n_space_group_centering_translations }} of them centering)
+              {{ else }}
+                &mdash;
+              {{ end }}
+            </p>
+            {{ with .Params.setting_alias_wyckoff_letters }}
+              <p class="note">
+                {{ partial "field_label.html" (dict "text" "Wyckoff letters under the alias setting label" "url" (index $docMap "setting_alias_wyckoff_letters")) }}
+                {{
+                  partial "info_dot.html" (dict
+                    "general" "This Hall setting carries two International Tables setting labels. The Wyckoff letters on this page belong to its primary label; the positions whose letter differs under the alias label are listed as primary → alias."
+                    "context" "The alias label has its own transform to the standard setting, and Wyckoff letters are carried through that transform, so some letters are exchanged."
+                  )
+                }}:
+                {{ range $idx, $alias := . }}
+                  {{- if gt $idx 0 }}; {{ end -}}
+                  {{ $alias.hm_entry }} ({{ $alias.setting_it_nc }}):
+                  {{ $changed := slice }}
+                  {{ range $alias.letters }}{{ if ne .letter .alias_letter }}{{ $changed = $changed | append (printf "%s → %s" .letter .alias_letter) }}{{ end }}{{ end }}
+                  {{ if $changed }}{{ delimit (sort $changed) ", " }}, other letters unchanged{{ else }}all letters unchanged{{ end }}
+                {{- end }}
+              </p>
+            {{ end }}
           </div>
           {{ $seminvariants := .Params.structure_seminvariants }}
           {{ if $seminvariants }}
@@ -810,7 +875,7 @@
                       aria-controls="{{ printf "max-panel-%d" $idx }}"
                       aria-selected="{{ if eq $idx 0 }}true{{ else }}false{{ end }}"
                     >
-                      <span>{{ if $hmLabelLatex }}<span class="math-content">\({{ $hmLabelLatex }}\)</span>{{ else if $hmLabelHtml }}{{ $hmLabelHtml | safeHTML }}{{ else }}{{ $hmLabel }}{{ end }} #{{ partial "value.html" $item.ita_number }} ({{ partial "value.html" $item.index }}); {{ $item.setting_it_nc }} · No. {{ add $idx 1 }}</span>
+                      <span>{{ if $hmLabelLatex }}<span class="math-content">\({{ $hmLabelLatex }}\)</span>{{ else if $hmLabelHtml }}{{ $hmLabelHtml | safeHTML }}{{ else }}{{ $hmLabel }}{{ end }} #{{ partial "value.html" $item.ita_number }} ({{ partial "value.html" $item.index }}); {{ $item.setting_it_nc }}{{ if gt (int (default 1 $item.n_conjugacy_classes)) 1 }} · class {{ $item.conjugacy_class }}{{ end }} · No. {{ add $idx 1 }}</span>
                     </button>
                     {{ with $item.hall_key }}
                       <a
@@ -850,8 +915,9 @@
                 >
                   <p class="note">
                     P={{ partial "value.html" $item.transformation_matrix_text }}, p={{ partial "value.html" $item.origin_shift_text }};
-                    type={{ partial "value.html" $item.subgroup_type }}{{ with $item.k_subtype }} ({{ . }}){{ end }}.
-                    {{ partial "info_dot.html" (dict "general" "The embedding is x_G = P*x_H + p; P is shown as rows, with subgroup basis vectors as its columns in the parent basis. Index [G:H] = |det(P)| times n_symops(G)/n_symops(H)." "context" "A t subgroup preserves the full translation lattice; a k subgroup preserves the point-group order. The splitting maps below run from parent coordinates to child coordinates and include the choices of child-orbit representatives.") }}
+                    type={{ partial "value.html" $item.subgroup_type }}{{ with $item.k_subtype }} ({{ . }}){{ end }}{{ with $item.conjugacy_class }};
+                    conjugacy class {{ . }} of {{ partial "value.html" $item.n_conjugacy_classes }}, {{ partial "value.html" $item.n_conjugate_subgroups }} conjugate subgroup{{ if ne (int $item.n_conjugate_subgroups) 1 }}s{{ end }}{{ end }}.
+                    {{ partial "info_dot.html" (dict "general" "The embedding is x_G = P*x_H + p; P is shown as rows, with subgroup basis vectors as its columns in the parent basis. Index [G:H] = |det(P)| times n_symops(G)/n_symops(H)." "context" "A t subgroup preserves the full translation lattice; a k subgroup preserves the point-group order. Subgroups of this type and index fall into the listed number of conjugacy classes under G; one embedding is shown per class, and the conjugate-subgroup count is the size of its class (1 for a normal subgroup). Classes related only by the normalizer of G are different symmetry reductions with, in general, different splittings. The splitting maps below run from parent coordinates to child coordinates and include the choices of child-orbit representatives.") }}
                   </p>
                   <table class="data-table">
                     <thead>
@@ -956,7 +1022,7 @@
                       aria-controls="{{ printf "min-panel-%d" $idx }}"
                       aria-selected="{{ if eq $idx 0 }}true{{ else }}false{{ end }}"
                     >
-                      <span>{{ if $hmLabelLatex }}<span class="math-content">\({{ $hmLabelLatex }}\)</span>{{ else if $hmLabelHtml }}{{ $hmLabelHtml | safeHTML }}{{ else }}{{ $hmLabel }}{{ end }} #{{ partial "value.html" $item.ita_number }} ({{ partial "value.html" $item.index }}); {{ $item.setting_it_nc }} · No. {{ add $idx 1 }}</span>
+                      <span>{{ if $hmLabelLatex }}<span class="math-content">\({{ $hmLabelLatex }}\)</span>{{ else if $hmLabelHtml }}{{ $hmLabelHtml | safeHTML }}{{ else }}{{ $hmLabel }}{{ end }} #{{ partial "value.html" $item.ita_number }} ({{ partial "value.html" $item.index }}); {{ $item.setting_it_nc }}{{ if gt (int (default 1 $item.n_conjugacy_classes)) 1 }} · class {{ $item.conjugacy_class }}{{ end }} · No. {{ add $idx 1 }}</span>
                     </button>
                     {{ with $item.hall_key }}
                       <a
@@ -996,8 +1062,9 @@
                 >
                   <p class="note">
                     P={{ partial "value.html" $item.transformation_matrix_text }}, p={{ partial "value.html" $item.origin_shift_text }};
-                    type={{ partial "value.html" $item.subgroup_type }}{{ with $item.k_subtype }} ({{ . }}){{ end }}.
-                    {{ partial "info_dot.html" (dict "general" "The embedding is x_G = P*x_H + p; P is shown as rows, with subgroup basis vectors as its columns in the parent basis. Index [G:H] = |det(P)| times n_symops(G)/n_symops(H)." "context" "A t subgroup preserves the full translation lattice; a k subgroup preserves the point-group order. The splitting maps below run from parent coordinates to child coordinates and include the choices of child-orbit representatives.") }}
+                    type={{ partial "value.html" $item.subgroup_type }}{{ with $item.k_subtype }} ({{ . }}){{ end }}{{ with $item.conjugacy_class }};
+                    conjugacy class {{ . }} of {{ partial "value.html" $item.n_conjugacy_classes }}, {{ partial "value.html" $item.n_conjugate_subgroups }} conjugate subgroup{{ if ne (int $item.n_conjugate_subgroups) 1 }}s{{ end }}{{ end }}.
+                    {{ partial "info_dot.html" (dict "general" "The embedding is x_G = P*x_H + p; P is shown as rows, with subgroup basis vectors as its columns in the parent basis. Index [G:H] = |det(P)| times n_symops(G)/n_symops(H)." "context" "A t subgroup preserves the full translation lattice; a k subgroup preserves the point-group order. Subgroups of this type and index fall into the listed number of conjugacy classes under G; one embedding is shown per class, and the conjugate-subgroup count is the size of its class (1 for a normal subgroup). Classes related only by the normalizer of G are different symmetry reductions with, in general, different splittings. The splitting maps below run from parent coordinates to child coordinates and include the choices of child-orbit representatives.") }}
                   </p>
                   <table class="data-table">
                     <thead>
@@ -1158,12 +1225,12 @@
                 {{ if $affine }}
                   <p class="mapping-meta">
                     n_symops={{ partial "value.html" (default $affine.n_symops $affine.n_ops) }};
+                    n_distinct_cosets={{ partial "value.html" $affine.n_distinct_cosets }};
                     n_linear_parts={{ partial "value.html" $affine.n_linear_parts }};
-                    n_coset_representatives={{ partial "value.html" $affine.n_coset_representatives }};
+                    n_coset_representatives_before_metric_filter={{ partial "value.html" (default $affine.n_coset_representatives $affine.n_coset_representatives_before_metric_filter) }};
                     n_raw_candidates={{ partial "value.html" $affine.n_raw_candidates }};
-                    n_unique_candidates={{ partial "value.html" $affine.n_unique_candidates }};
-                    candidate_set={{ partial "value.html" $affine.candidate_set }}{{ with $affine.bounds }}; bounds: det_abs={{ partial "value.html" .det_abs }}, max_abs_linear_entry={{ partial "value.html" .max_abs_linear_entry }}{{ end }}.
-                    {{ partial "info_dot.html" (dict "general" "n_symops counts the listed representatives after metric-compatibility filtering and equals the table length; n_coset_representatives counts representatives before that filter; the raw and unique candidate counts describe the bounded search and the candidate sets themselves are not stored." "context" "candidate_set and bounds identify the finite linear candidate set used to generate the table.") }}
+                    candidate_set={{ partial "value.html" $affine.candidate_set }}{{ with $affine.bounds }}; bounds: det_abs={{ partial "value.html" .det_abs }}, max_abs_linear_entry={{ partial "value.html" .max_abs_linear_entry }}{{ with .basis }}, basis={{ . }}{{ end }}{{ end }}{{ with $affine.search_hall_entry }}; searched in <a class="inline-detail-link" href="{{ printf "hall/%s/" . | relURL }}">{{ . }}</a>{{ end }}.
+                    {{ partial "info_dot.html" (dict "general" "n_symops counts the listed records and equals the table length; n_distinct_cosets counts the cosets they represent, since a coset is listed once per metric family it is needed for (rows sharing a coset id). n_coset_representatives_before_metric_filter counts the cosets found by the bounded search before the metric filter, which removes cosets only for triclinic and monoclinic groups. The raw candidate count describes the bounded search; the candidates themselves are not stored." "context" (printf "The search is done in the reference setting named after 'searched in', in whose axes the bounds apply; other settings list the conjugates of its records through the published setting transform, so a coset has the same id in every setting. Metric filter: %s" (default "—" $affine.metric_filter))) }}
                   </p>
                   {{ $symops := $affine.symops }}
                   {{ if $symops }}
@@ -1171,6 +1238,7 @@
                       <thead>
                         <tr>
                           <th>#</th>
+                          <th>{{ partial "field_label.html" (dict "text" "coset" "url" (index $docMap "coset_id")) }} {{ partial "info_dot.html" (dict "general" "Identifier of the affine-normalizer coset (modulo the space group and the continuous origin shifts) that the row represents, from 0 to n_distinct_cosets - 1. Rows with the same id represent the same coset.") }}</th>
                           <th>{{ partial "field_label.html" (dict "text" "xyz" "url" (index $docMap "affine_normalizer")) }}</th>
                           <th>compatible systems</th>
                           <th>P det</th>
@@ -1183,6 +1251,7 @@
                         {{ range $index, $op := $symops }}
                           <tr>
                             <td>{{ add $index 1 }}</td>
+                            <td>{{ partial "value.html" $op.coset_id }}</td>
                             <td>{{ partial "value.html" $op.xyz }}</td>
                             <td>{{ partial "value.html" (delimit $op.compatible_systems ", ") }}</td>
                             <td>{{ partial "value.html" $op.P_det }}</td>
@@ -1252,7 +1321,7 @@
             "toggle_key" "k_subgroups"
             "doc_url" (index $docMap "isomorphic_subgroups")
             "info_general" "Isomorphic subgroup relations describe embeddings of the same space-group type in commensurate cells, using the same setting on both sides."
-            "info_context" "Dropdown entries are No. N (k), where N is the list number and k = |det(P)| is the subgroup index in this same-setting convention. This is a bounded generated list, not all possible sublattices or origins. Index one, if present, is not a proper subgroup."
+            "info_context" "Dropdown entries are No. N (k), where N is the list number and k = |det(P)| is the subgroup index in this same-setting convention. Entries marked maximal have no subgroup strictly between them and the parent; for isomorphic subgroups this is decided by the lattices, not the index (indices 2, 3, 5 and 7 are always maximal, 6 and 8 never, 4 and 9 sometimes). This is a bounded generated list, not all possible sublattices or origins. Index one, if present, is not a proper subgroup."
           )
         }}
         <div data-section-body="k_subgroups">
@@ -1270,7 +1339,7 @@
                       data-is-reference-setting="true"
                       {{ if eq $idx 0 }}selected{{ end }}
                     >
-                      No. {{ add $idx 1 }} ({{ partial "value.html" $item.index }})
+                      No. {{ add $idx 1 }} ({{ partial "value.html" $item.index }}{{ if $item.is_maximal }}, maximal{{ end }})
                     </option>
                   {{ end }}
                 </select>
@@ -1294,7 +1363,8 @@
                 >
                   <p class="note">
                     P={{ partial "value.html" $item.transformation_matrix_text }},
-                    p={{ partial "value.html" $item.origin_shift_text }}
+                    p={{ partial "value.html" $item.origin_shift_text }};
+                    maximal: {{ partial "value.html" $item.is_maximal }}.
                     {{ partial "info_dot.html" (dict "general" "The subgroup embedding is x_G = P*x_H + p, with column vectors of fractional coordinates. Thus x_H = inverse(P)*(x_G - p)." "context" "P is shown as three rows; its columns are subgroup basis vectors in the parent basis. The per-orbit splitting maps below also select distinct child-orbit representatives.") }}
                   </p>
                   <table class="data-table">
